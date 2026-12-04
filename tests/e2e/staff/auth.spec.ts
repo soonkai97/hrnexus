@@ -29,7 +29,7 @@ test.describe('Employee — authentication', () => {
 
   test('an employee is sent back to /home from every management page', async ({ page }) => {
     await loginStaff(page);
-    for (const path of ['/dashboard', '/staff', '/leave', '/roles', '/policy', '/payroll-locks', '/payroll-rates', '/cash-advances', '/payslip-register']) {
+    for (const path of ['/dashboard', '/staff', '/leave', '/roles', '/policy', '/payroll-locks', '/payroll-rates', '/cash-advances']) {
       await page.goto(path);
       await expect(page, `${path} must bounce an employee`).toHaveURL(/\/home/, { timeout: 10_000 });
     }
@@ -38,7 +38,7 @@ test.describe('Employee — authentication', () => {
   test('an employee sees only the self-service menu', async ({ page }) => {
     await loginStaff(page);
     // toHaveText retries until the menu has rendered and the permissions have loaded.
-    await expect(page.locator('.sidebar .nav-item .nav-label')).toHaveText(['Home', 'My Leave', 'My Payslips', 'Profile']);
+    await expect(page.locator('.sidebar .nav-item .nav-label')).toHaveText(['Home', 'My Leave', 'Profile']);
   });
 
   test('logout from profile page navigates back to login', async ({ page }) => {

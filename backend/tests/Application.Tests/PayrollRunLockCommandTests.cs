@@ -67,7 +67,7 @@ public class PayrollRunLockCommandTests
     }
 
     private static Task Lock(Ctx c) =>
-        new LockPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(new LockPayrollRunCommand(c.RunId, c.Version, c.H), CancellationToken.None);
+        new LockPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock, c.Kit.Payslips).Handle(new LockPayrollRunCommand(c.RunId, c.Version, c.H), CancellationToken.None);
 
     private static Task Reopen(Ctx c) =>
         new ReopenPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(new ReopenPayrollRunCommand(c.RunId, c.Version, c.H), CancellationToken.None);
@@ -300,7 +300,7 @@ public class PayrollRunLockCommandTests
         var (c, _) = await ApprovedAsync();
         var stale = c.Version - 1;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new LockPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock)
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new LockPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock, c.Kit.Payslips)
             .Handle(new LockPayrollRunCommand(c.RunId, stale, c.H), CancellationToken.None));
         Assert.Equal(PayrollRunState.Approved, (await Load(c)).State);
 
@@ -316,7 +316,7 @@ public class PayrollRunLockCommandTests
         var (c, _) = await ApprovedAsync();
         var clerk = await c.Kit.PersonAsync("CLERK2", role: "CLERK2", keys: [AppConstants.Permissions.PayrollManage], salary: false);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => new LockPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock)
+        await Assert.ThrowsAsync<ForbiddenException>(() => new LockPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock, c.Kit.Payslips)
             .Handle(new LockPayrollRunCommand(c.RunId, c.Version, PayrollRunKit.Act(clerk)), CancellationToken.None));
         await Lock(c);
         await Assert.ThrowsAsync<ForbiddenException>(() => new ReopenPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock)

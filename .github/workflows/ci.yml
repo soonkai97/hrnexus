@@ -70,6 +70,10 @@ jobs:
           dotnet test backend/tests/Application.Tests -c Release --no-build
           --logger "trx;LogFileName=application.trx" --results-directory TestResults
 
+      # The payslip PDF is drawn with Liberation Sans, the same font the API image installs (fonts-liberation).
+      - name: Install the payslip font
+        run: sudo apt-get install -y --no-install-recommends fonts-liberation
+
       - name: Unit tests (Infrastructure)
         run: >
           dotnet test backend/tests/Infrastructure.Tests -c Release --no-build

@@ -33,6 +33,21 @@ public sealed class RecordingAudit : IAuditService
 /// A small company for payroll run tests: October 2026 is the month being paid, "now" is mid-November, and people
 /// are added with a salary, a manager and the permission keys their role grants.
 /// </summary>
+/// <summary>Stands in for the PDF library: the "PDF" is readable text, so a test can see what was drawn and which password locked it.</summary>
+public sealed class StubPayslipRenderer : HRNexus.Application.Payroll.Payslips.IPayslipRenderer
+{
+    public List<HRNexus.Application.Payroll.Payslips.PayslipDocument> Rendered { get; } = [];
+
+    public byte[] Render(HRNexus.Application.Payroll.Payslips.PayslipDocument d)
+    {
+        Rendered.Add(d);
+        return System.Text.Encoding.UTF8.GetBytes($"PDF|{d.Number}|{d.Name}|gross={d.Gross}|net={d.Net}|divisor={d.Divisor}");
+    }
+
+    public byte[] Protect(byte[] pdf, string password) =>
+        System.Text.Encoding.UTF8.GetBytes($"LOCKED[{password}]").Concat(pdf).ToArray();
+}
+
 public sealed class PayrollRunKit
 {
     public const int Year = 2026;
@@ -40,15 +55,16 @@ public sealed class PayrollRunKit
 
     public TestDbContext Db { get; } = new(new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
     public RecordingAudit Audit { get; } = new();
+    public StubPayslipRenderer Payslips { get; } = new();
     public FixedClock Clock { get; set; } = new(new DateTime(2026, 11, 14, 9, 0, 0, DateTimeKind.Utc));
 
     public async Task<E.Staff> PersonAsync(string staffId, decimal basic = 3000m, Guid? reportsTo = null, string? role = null,
-        string[]? keys = null, bool salary = true, DateOnly? start = null, bool dob = true)
+        string[]? keys = null, bool salary = true, DateOnly? start = null, bool dob = true, string? icNo = null, string? passportNo = null)
     {
         var roleIds = new List<Guid>();
         if (role is not null) roleIds.Add(await RoleSeed.GrantAsync(Db, role, keys ?? []));
         var s = E.Staff.Create(staffId, "First", staffId, $"{staffId.ToLower()}@t.com", "hash", roleIds,
-            dateOfBirth: dob ? new DateTime(1990, 3, 4) : null);
+            icNo: icNo, passportNo: passportNo, dateOfBirth: dob ? new DateTime(1990, 3, 4) : null);
         s.SetEmployment("citizen", start ?? new DateOnly(2024, 1, 1), null);
         s.SetReportsTo(reportsTo);
         Db.Staff.Add(s);

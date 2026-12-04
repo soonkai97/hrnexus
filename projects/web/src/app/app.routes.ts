@@ -23,6 +23,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent),
       },
       {
+        path: 'payslips',
+        loadComponent: () =>
+          import('./features/payslips/payslips.component').then((m) => m.PayslipsComponent),
+      },
+      {
         path: 'my-leave',
         canDeactivate: [unsavedChangesGuard],
         loadComponent: () =>
@@ -89,6 +94,14 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/payroll-runs/payroll-run-detail.component').then(
             (m) => m.PayrollRunDetailComponent,
+          ),
+      },
+      {
+        path: 'payslip-register',
+        canActivate: [permissionGuard('payroll.view', '/home')],
+        loadComponent: () =>
+          import('./features/payslips/payslip-register.component').then(
+            (m) => m.PayslipRegisterComponent,
           ),
       },
       {

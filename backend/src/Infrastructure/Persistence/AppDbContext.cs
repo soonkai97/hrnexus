@@ -29,6 +29,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserSe
     public DbSet<PayrollLock>          PayrollLocks           => Set<PayrollLock>();
     public DbSet<CashAdvance>          CashAdvances           => Set<CashAdvance>();
     public DbSet<PayrollRun>           PayrollRuns            => Set<PayrollRun>();
+    public DbSet<Payslip>              Payslips               => Set<Payslip>();
     public DbSet<PayItem>              PayItems               => Set<PayItem>();
     public DbSet<CashAdvanceRepayment> CashAdvanceRepayments  => Set<CashAdvanceRepayment>();
 
@@ -76,6 +77,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserSe
         mb.ApplyConfiguration(new PayrollRunConfiguration());
         mb.ApplyConfiguration(new PayrollRunActorConfiguration());
         mb.ApplyConfiguration(new PayrollAdjustmentConfiguration(encryptor));
+        mb.ApplyConfiguration(new PayslipConfiguration(encryptor));
         mb.ApplyConfiguration(new PayrollRunLineConfiguration(encryptor));
         mb.ApplyConfiguration(new PayrollRunLineItemConfiguration(encryptor));
         mb.ApplyConfiguration(new PayrollRunUnpaidDayConfiguration(encryptor));

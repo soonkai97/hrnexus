@@ -735,6 +735,28 @@ the divisor, working week and day length that run was made with (a change of whi
 them when it works out cash advance repayments. A refund counts toward no EPF, SOCSO or EIS (an assumption for the accountant); lock records what a recovery really took
 (`AppliedAmount`) and the rest is offered again.
 
+### Payslips (Phase 8d)
+
+- **Issued at lock, withdrawn at reopen.** `LockPayrollRunCommandHandler` renders one PDF per non-excluded line from the **frozen** run figures
+  (`PayslipBuilder.Build`; the renderer does no arithmetic) and stores a `Payslip` row in the same Serializable transaction, so a month is never locked
+  without its payslips. `ReopenPayrollRunCommandHandler` deletes them; locking again issues the same number `YYYYMM-<staffId>`. The renderer is
+  `IPayslipRenderer` (Application) implemented by `PdfSharpPayslipRenderer` (Infrastructure).
+- **Handing out freezes the month.** The first time the **owner** downloads their payslip the run is marked exported (`PayrollRun.MarkExported`), after which it **cannot be reopened**
+  (one payslip number never means two sets of figures; corrections go through next month's adjustments). Someone in payroll opening a payslip to check it does not count.
+  Rendering needs the font, handing out does not: `PayslipFonts.Register()` runs in `Render` only, so a machine without the font can still serve stored payslips.
+- **Two layers of encryption.** The stored copy is a plain PDF held as base64 in `Payslip.Content`, **encrypted at rest** like every pay figure (`enc1:` in the
+  database). The copy that is downloaded is made on the fly with a PDF **user password (AES-256, PDF 2.0, random owner password)**: the last 6 digits of the
+  owner's IC number, else the last 6 letters/digits of the passport number, else the download is refused with 409 (never sent unlocked). The password follows
+  the *current* IC number, so a corrected IC works for old payslips. The password is not printed in the app or logged; the audit row (`PayslipDownloaded`)
+  carries the month only. This is a convenience lock that survives email and chat, **not** strong secrecy: an IC number is guessable by someone who knows the person.
+- **Who can read what.** `GET /api/payslips/mine` lists only the caller's own; `GET /api/payslips/{id}/file` is allowed to the owner, or to a holder of `payroll.view`
+  (re-checked in the database); everyone else gets **404, the same as a made-up id**. `GET /api/payslips/register?year&month` needs `payroll.view`. Responses are `Cache-Control: no-store`.
+- **PDF library licence.** PDFsharp **6.2.4 is the last MIT release; 6.3 and later are AGPL-3.0 (or paid)**. Do not upgrade without the owner deciding, and never call
+  `PdfSharpLicense.SetAgplLicense()`. Dependabot ignores `>= 6.3.0`. Fonts: PDFsharp ships none on Linux, so the renderer reads **Liberation Sans** from the machine
+  (`fonts-liberation`, installed in `backend/Dockerfile` and in the CI `api` job; on a developer's Windows machine it uses Arial). With neither, locking a run fails with a message saying what to install.
+- **Frontend.** `PayslipService` / `PayslipStore` / `FileSaverService` (shared-lib); pages `/payslips` (My Payslips, any signed-in account, table or cards) and `/payslip-register`
+  (`payroll.view`, one month). The PDF is fetched as a blob and an error body is read back out of the blob so the server's reason is shown.
+
 ## Company policy (Phase 7m)
 
 HR rules that differ between companies are **settings, not constants**. One installation serves one company;
@@ -1176,16 +1198,16 @@ Set-Location backend
 dotnet test
 ```
 
-### Baseline — as of 2026-12-04 (0 gaps, all green)
+### Baseline — as of 2026-12-04, after 8d (0 gaps, all green)
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
-| shared-lib (services + stores + guards + auth) | 38 | 368 | ✅ |
-| web components | 21 | 640 | ✅ |
-| backend Application.Tests | — | 953 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 87 | ✅ |
-| backend Infrastructure.Tests | — | 10 | ✅ |
-| E2E (Playwright) | 17 | 81 | ✅ |
+| shared-lib (services + stores + guards + auth) | 40 | 379 | ✅ |
+| web components | 23 | 653 | ✅ |
+| backend Application.Tests | — | 991 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 90 | ✅ |
+| backend Infrastructure.Tests | — | 18 | ✅ |
+| E2E (Playwright) | 18 | 84 | ✅ |
 
 **Mandate**: Before marking any feature "done", confirm the scan returns 0 gaps and all tests pass. Surface any skipped tests explicitly — do NOT mark complete with silent gaps.
 
@@ -1294,12 +1316,12 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 **Test commands:**
 ```powershell
 # Frontend (from repo root)
-npx ng test shared-lib --no-watch   # 368 tests
-npx ng test web        --no-watch   # 640 tests
+npx ng test shared-lib --no-watch   # 379 tests
+npx ng test web        --no-watch   # 653 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1050 tests (953 Application + 87 Integration + 10 Infrastructure)
+dotnet test                          # 1099 tests (991 Application + 90 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```
@@ -1354,6 +1376,7 @@ PW_CHANNEL=msedge npm run test:e2e   # use the installed Edge/Chrome when Playwr
 | `tests/e2e/admin/negative.spec.ts` | API guards reject cleanly: overlap, bad dates, hours cap, blocked deletes, duplicate Staff ID, 401s |
 | `tests/e2e/admin/workflow.spec.ts` | Hire staff, staff applies for leave, admin approves, read models reflect it |
 | `tests/e2e/admin/payroll-run.spec.ts` | Payroll run: start a month, edit a person, recalculate, cards view, delete the draft; second open month refused with the reason; pay items, reports-to and cash advance schedule; a manager sees My team's pay only, payroll endpoints 403 |
+| `tests/e2e/admin/payslips.spec.ts` | Payslips: employee has My Payslips (empty until a month is locked) and no register; register 403 and unknown id 404 for an employee; administrator opens the register |
 | `tests/e2e/staff/auth.spec.ts` | Login → /home, wrong password, authGuard, logout |
 | `tests/e2e/staff/home.spec.ts` | Greeting, sidebar navigation, leave balance cards |
 | `tests/e2e/staff/my-leave.spec.ts` | Balances, Apply/History tabs, application form validation |

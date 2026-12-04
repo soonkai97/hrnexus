@@ -3,10 +3,12 @@ using Hangfire;
 using Hangfire.PostgreSql;
 using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Application.Payroll.Payslips;
 using HRNexus.Domain.Constants;
 using HRNexus.Infrastructure.Auth;
 using HRNexus.Infrastructure.Hubs;
 using HRNexus.Infrastructure.Jobs;
+using HRNexus.Infrastructure.Pdf;
 using HRNexus.Infrastructure.Persistence;
 using HRNexus.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -45,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<ITokenService, TokenService>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IFieldEncryptor, FieldEncryptor>();
+        services.AddSingleton<IPayslipRenderer, PdfSharpPayslipRenderer>();
         // Permission resolution: DB-backed effective permissions, in-process cached (singleton
         // generation counter enables whole-cache invalidation on role-permission changes).
         services.AddSingleton<PermissionCacheState>();

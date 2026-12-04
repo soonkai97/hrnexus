@@ -8,6 +8,9 @@ updates:
       # MediatR 13 and later are commercial; stay on 12.x until the dispatcher swap (phase 12d).
       - dependency-name: "MediatR"
         update-types: ["version-update:semver-major"]
+      # PDFsharp 6.2.4 is the last MIT release; later versions are AGPL-3.0 (or a paid licence). Staying below 6.3 is a licence decision for the owner, not an update we take automatically.
+      - dependency-name: "PDFsharp"
+        versions: [">= 6.3.0"]
       # Swashbuckle is replaced or reworked in the API-contract phase (7e).
       - dependency-name: "Swashbuckle.AspNetCore"
         update-types: ["version-update:semver-major"]

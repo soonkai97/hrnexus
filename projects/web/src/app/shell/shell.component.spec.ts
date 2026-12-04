@@ -93,13 +93,20 @@ describe('ShellComponent', () => {
 
     it('shows only the self-service pages to a person with no management permission', () => {
       const c = createComponent();
-      expect(paths(c)).toEqual(['/home', '/my-leave', '/profile']);
+      expect(paths(c)).toEqual(['/home', '/my-leave', '/payslips', '/profile']);
     });
 
     it('adds a management page only when the person holds its permission', () => {
       held = ['staff.view', 'leave.approve'];
       const c = createComponent();
-      expect(paths(c)).toEqual(['/home', '/my-leave', '/profile', '/staff', '/leave']);
+      expect(paths(c)).toEqual(['/home', '/my-leave', '/payslips', '/profile', '/staff', '/leave']);
+    });
+
+    it('shows the payslip register only to someone who may see payroll, while everyone sees their own payslips', () => {
+      expect(paths(createComponent())).toContain('/payslips');
+      expect(paths(createComponent())).not.toContain('/payslip-register');
+      held = ['payroll.view'];
+      expect(paths(createComponent())).toContain('/payslip-register');
     });
 
     it('never shows Dashboard without reports.view', () => {

@@ -1353,6 +1353,7 @@ PW_CHANNEL=msedge npm run test:e2e   # use the installed Edge/Chrome when Playwr
 | `tests/e2e/admin/permissions.spec.ts` | Permission-gated pages, per-user grant/revoke override, 403 vs 200 on a protected endpoint |
 | `tests/e2e/admin/negative.spec.ts` | API guards reject cleanly: overlap, bad dates, hours cap, blocked deletes, duplicate Staff ID, 401s |
 | `tests/e2e/admin/workflow.spec.ts` | Hire staff, staff applies for leave, admin approves, read models reflect it |
+| `tests/e2e/admin/payroll-run.spec.ts` | Payroll run: start a month, edit a person, recalculate, cards view, delete the draft; second open month refused with the reason; pay items, reports-to and cash advance schedule; a manager sees My team's pay only, payroll endpoints 403 |
 | `tests/e2e/staff/auth.spec.ts` | Login → /home, wrong password, authGuard, logout |
 | `tests/e2e/staff/home.spec.ts` | Greeting, sidebar navigation, leave balance cards |
 | `tests/e2e/staff/my-leave.spec.ts` | Balances, Apply/History tabs, application form validation |

@@ -1216,14 +1216,14 @@ Set-Location backend
 dotnet test
 ```
 
-### Baseline — as of 2026-12-04, after 8e (0 gaps, all green)
+### Baseline — as of 2026-12-04, after 8f-1 (0 gaps, all green)
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
-| shared-lib (services + stores + guards + auth) | 40 | 386 | ✅ |
-| web components | 23 | 657 | ✅ |
-| backend Application.Tests | — | 1023 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 91 | ✅ |
+| shared-lib (services + stores + guards + auth) | 39 | 382 | ✅ |
+| web components | 22 | 649 | ✅ |
+| backend Application.Tests | — | 1015 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 92 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
 | E2E (Playwright) | 18 | 84 | ✅ |
 
@@ -1334,12 +1334,12 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 **Test commands:**
 ```powershell
 # Frontend (from repo root)
-npx ng test shared-lib --no-watch   # 386 tests
-npx ng test web        --no-watch   # 657 tests
+npx ng test shared-lib --no-watch   # 382 tests
+npx ng test web        --no-watch   # 649 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1132 tests (1023 Application + 91 Integration + 18 Infrastructure)
+dotnet test                          # 1125 tests (1015 Application + 92 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

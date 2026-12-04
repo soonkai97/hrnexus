@@ -6,3 +6,4 @@ export * from './paged-result.model';
 export * from './payroll.model';
 export * from './payroll-rates.model';
 export * from './payroll-run.model';
+export * from './payslip.model';

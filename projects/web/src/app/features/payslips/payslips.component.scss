@@ -1,0 +1,83 @@
+@use 'styles/theme' as *;
+
+.page {
+  padding: 1rem;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.page-title {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.page-subtitle {
+  margin: 0.25rem 0 0;
+  color: $text-muted;
+  font-size: 0.85rem;
+  max-width: 60ch;
+}
+
+.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.skeleton-row {
+  display: flex;
+  gap: 1rem;
+  padding: 0.6rem 0.25rem;
+}
+.empty-state {
+  text-align: center;
+  padding: 2rem;
+  color: $text-muted;
+}
+
+@media (max-width: 640px) {
+  :host :deep(.p-datatable-table) {
+    display: block;
+  }
+  :host :deep(.p-datatable-thead) {
+    display: none;
+  }
+  :host :deep(.p-datatable-tbody > tr) {
+    display: block;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-md;
+    margin: 0.5rem 0.75rem;
+    padding: 0.25rem 0;
+    background: $bg-surface;
+  }
+  :host :deep(.p-datatable-tbody > tr > td) {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.45rem 0.85rem;
+    border: none;
+    border-bottom: 1px solid $border-subtle;
+    font-size: 0.85rem;
+    &:last-child {
+      border-bottom: none;
+    }
+    .p-column-title {
+      display: block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: $text-muted;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      min-width: 70px;
+      flex-shrink: 0;
+    }
+  }
+  .actions {
+    text-align: left;
+  }
+}

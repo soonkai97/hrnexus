@@ -29,7 +29,7 @@
   "dataGroups": [
     {
       "name": "api-staff",
-      "urls": ["/api/staff/**"],
+      "urls": ["/api/staff/roles"],
       "cacheConfig": {
         "maxSize": 20,
         "maxAge": "10m",

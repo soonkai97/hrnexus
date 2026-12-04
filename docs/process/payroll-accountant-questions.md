@@ -39,6 +39,11 @@ Our current rows are simple percentages of the wage (placeholders). We believe t
 - **Decision already made:** the system does **not** calculate PCB yet. You or the payroll preparer will type the PCB amount per person each month (with a reason). Please confirm how you will supply it.
 - **For later:** the year-end statement (EA form) is not built yet; tell us if you need a particular layout.
 
+## 5a. Changes that arrive after a month was paid
+
+- **What the system does:** unpaid leave approved or withdrawn after a month is locked is offered as a refund or recovery in the next run. A new salary effective in a month that is already submitted or locked is **refused** (return or reopen the run, or start it from the next month). A leaver's end date or a backdated rise that arrives after the month was paid is **not** corrected automatically.
+- **Please tell us:** how should a back-dated pay rise, or someone leaving earlier than first recorded, be settled once the month is paid (a manual line in the next run, a separate back-pay run, or outside the system)?
+
 ## 6a. Files for the bank and the authorities
 
 The system writes a **generic CSV** for each of these from a locked month. They are lists of what the month took, not the official upload layouts.

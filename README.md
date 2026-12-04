@@ -40,6 +40,11 @@ Everyone signs in at the same URL and lands on `/home`. Pages are shown by permi
 | `/leave` | Leave requests: approve, reject, create, edit, balances, bulk actions | `leave.approve` |
 | `/roles` | Role management and per-role default permissions | `roles.manage` |
 | `/cash-advances` | Salary advance records | `cashadvance.manage` |
+| `/policy` | Company policy: working week, leave rules, leave types | `policy.manage` |
+| `/payroll-runs`, `/payroll-runs/:id` | Monthly payroll run: start, edit, submit, sign off, approve, lock, reopen, download files | `payroll.view` (each step has its own key) |
+| `/payslip-register` | One month's payslips for everyone | `payroll.view` |
+| `/payroll-rates` | Statutory rate rows and their verification | `payroll.view` (`payroll.rates.verify` to verify) |
+| `/my-team-pay` | A manager signs off the pay of their direct reports | `payroll.signoff` |
 
 ### Self-service pages (every signed-in account)
 
@@ -47,11 +52,13 @@ Everyone signs in at the same URL and lands on `/home`. Pages are shown by permi
 |---|---|
 | `/home` | Greeting and leave balances |
 | `/my-leave` | Submit leave, view history and balance |
+| `/payslips` | My payslips (password-protected PDF) |
 | `/profile` | Personal info, change password, push notifications |
 
 ## Planned
 
-- Then the leave fixes and the payroll rebuild (phase 8), see [docs/process](docs/process).
+- Payroll go-live is gated outside the code: the accountant must verify the statutory rates ([questions](docs/process/payroll-accountant-questions.md)) and a 3-month parallel run is recommended. Design: [ADR](docs/architecture/adr-payroll-money-and-rates.md), plan: [phase 8](docs/process/phase-08-payroll.md).
+- Not built yet: EA form, calculated PCB, the authorities' upload layouts.
 
 ## Run it locally
 

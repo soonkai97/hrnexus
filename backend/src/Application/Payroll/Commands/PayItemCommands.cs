@@ -58,7 +58,7 @@ public class AddPayItemCommandHandler(IAppDbContext db, IAuditService audit) : I
                 throw new KeyNotFoundException($"Staff {req.EmployeeId} not found.");
             var frozen = await PayItemUse.FrozenMonthsAsync(db, req.EmployeeId, c);
             if (frozen.Count > 0 && req.From.Year * 12 + req.From.Month <= frozen.Max())
-                throw new InvalidOperationException("A payroll run that is already submitted or locked covers that month for this person, so the item cannot start then. Start it from the next month, or pay that month as a one-off adjustment.");
+                throw new InvalidOperationException("A payroll run that is already submitted or locked covers that month for this person, so the item cannot start then. Start it from the next month, or return or reopen the run first.");
 
             db.PayItems.Add(item);
             await db.SaveChangesAsync(c);

@@ -192,7 +192,6 @@ export class ShellComponent implements AfterViewInit {
     { path: '/payroll-runs',  label: 'Payroll Runs',    icon: 'pi pi-wallet',     group: 'finance',    permission: 'payroll.view' },
     { path: '/payslip-register', label: 'Payslip Register', icon: 'pi pi-file-pdf', group: 'finance',  permission: 'payroll.view' },
     { path: '/cash-advances', label: 'Cash Advances',   icon: 'pi pi-money-bill', group: 'finance',    permission: 'cashadvance.manage' },
-    { path: '/payroll-locks', label: 'Payroll Locks',   icon: 'pi pi-lock',       group: 'finance',    permission: 'payroll.lock' },
     { path: '/payroll-rates', label: 'Payroll Rates',  icon: 'pi pi-percentage', group: 'finance',    permission: 'payroll.view' },
     { path: '/roles',         label: 'Roles',            icon: 'pi pi-id-card',    group: 'setup',      permission: 'roles.manage' },
     { path: '/policy',        label: 'Company Policy',  icon: 'pi pi-sliders-h',  group: 'setup',      permission: 'policy.manage' },

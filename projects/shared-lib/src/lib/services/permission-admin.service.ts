@@ -14,12 +14,12 @@ export interface PermissionGroup { label: string; keys: string[]; }
 /** Permission catalog organised into sections (display order). Every catalog key belongs to one. */
 // Mirrors the sidebar nav grouping (Operations / Finance / Communication / Setup) so the
 // permission editors read the same way as the menu. Each key sits in the same group as the page it
-// gates: Announcements → Communication, Payroll Locks → Setup, etc.
+// gates: Announcements → Communication, payroll.lock → Finance (it locks a payroll run), etc.
 // Keep this in lockstep with ShellComponent.navGroupOrder + the page→group assignments.
 export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   { label: 'Operations', keys: ['staff.view', 'staff.manage', 'leave.approve', 'leave.manage', 'reports.view'] },
-  { label: 'Finance',    keys: ['payroll.view', 'payroll.manage', 'payroll.approve', 'payroll.signoff', 'payroll.reopen', 'payroll.export', 'payroll.rates.verify'] },
-  { label: 'Setup',      keys: ['roles.manage', 'policy.manage', 'payroll.lock'] },
+  { label: 'Finance',    keys: ['payroll.view', 'payroll.manage', 'payroll.approve', 'payroll.signoff', 'payroll.lock', 'payroll.reopen', 'payroll.export', 'payroll.rates.verify'] },
+  { label: 'Setup',      keys: ['roles.manage', 'policy.manage'] },
 ];
 
 /** Display names and one-line explanations for each catalog permission key. */
@@ -33,7 +33,7 @@ export const PERMISSION_LABELS: Readonly<Record<string, string>> = {
   'reports.view': 'View reports',
   'payroll.view': 'View payroll',
   'payroll.manage': 'Manage payroll',
-  'payroll.lock': 'Lock payroll periods',
+  'payroll.lock': 'Lock payroll (pay out an approved run)',
   'payroll.approve': 'Approve payroll (head of HR)',
   'payroll.signoff': 'Sign off pay for my direct reports',
   'payroll.reopen': 'Reopen locked payroll',
@@ -52,7 +52,7 @@ export const PERMISSION_DESCRIPTIONS: Readonly<Record<string, string>> = {
   'reports.view': 'Open the dashboard with the workforce and leave overview.',
   'payroll.view': "See a staff member's salary and pay history.",
   'payroll.manage': "Record a raise and set a staff member's employment details.",
-  'payroll.lock': 'Lock or reopen a payroll month.',
+  'payroll.lock': 'Lock an approved payroll run: the month is paid out, cash advance repayments are recorded and payslips are issued.',
   'payroll.approve': 'Sign off any pay line, approve a payroll run and return it for changes. For the head of HR only; nobody who prepared a run can approve it.',
   'payroll.signoff': 'Sign off the pay lines of your direct reports (the people who report to you). Give this to managers.',
   'payroll.reopen': 'Reopen a locked payroll run so it can be corrected, until payslips, a bank file or a statutory listing have been produced.',

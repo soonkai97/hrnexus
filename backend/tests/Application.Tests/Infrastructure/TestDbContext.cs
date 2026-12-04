@@ -27,7 +27,6 @@ public class TestDbContext(DbContextOptions<TestDbContext> options)
     public DbSet<E.Notification>     Notifications     => Set<E.Notification>();
     public DbSet<E.AuditLog>         AuditLogs         => Set<E.AuditLog>();
     public DbSet<E.PushSubscription> PushSubscriptions => Set<E.PushSubscription>();
-    public DbSet<E.PayrollLock>          PayrollLocks           => Set<E.PayrollLock>();
     public DbSet<E.CashAdvance>          CashAdvances           => Set<E.CashAdvance>();
     public DbSet<E.PayrollRun>           PayrollRuns            => Set<E.PayrollRun>();
     public DbSet<E.Payslip>              Payslips               => Set<E.Payslip>();

@@ -77,7 +77,14 @@ describe('groupedPermissions', () => {
       'Setup',
     ]);
     expect(groups[0]!.keys).toEqual(['staff.view']); // leave/reports keys not visible → not listed
-    expect(groups[2]!.keys).toEqual(['roles.manage']); // payroll.lock not visible → not listed
+    expect(groups[2]!.keys).toEqual(['roles.manage']); // policy.manage not visible → not listed
+  });
+
+  it('lists payroll.lock under Finance, next to the other payroll run steps, with wording about paying out a run', () => {
+    const groups = groupedPermissions(['payroll.lock', 'payroll.approve', 'roles.manage']);
+    expect(groups.find(g => g.label === 'Finance')?.keys).toEqual(['payroll.approve', 'payroll.lock']);
+    expect(groups.find(g => g.label === 'Setup')?.keys).toEqual(['roles.manage']);
+    expect(permissionLabel('payroll.lock')).toContain('run');
   });
 
   it('appends any unknown key to a trailing "other" group so nothing is hidden', () => {

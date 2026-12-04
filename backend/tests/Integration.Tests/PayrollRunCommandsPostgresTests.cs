@@ -104,7 +104,6 @@ public class PayrollRunCommandsPostgresTests(PostgresFixture fx)
         Assert.Equal(PayrollRunState.Draft, (await db.PayrollRuns.AsNoTracking().SingleAsync()).State);
         Assert.Equal(CashAdvance.Outstanding, (await db.CashAdvances.AsNoTracking().SingleAsync()).Status);
         Assert.Equal(0, await db.CashAdvanceRepayments.CountAsync());
-        Assert.Equal(0, await db.PayrollLocks.CountAsync());
     }
 
     /// <summary>WHY: two people click Start for the same month at the same moment. One run exists afterwards and the loser is told so cleanly, never a database error.</summary>

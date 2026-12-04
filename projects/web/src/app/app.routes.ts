@@ -73,14 +73,6 @@ export const routes: Routes = [
           import('./features/leave/leave.component').then((m) => m.LeaveComponent),
       },
       {
-        path: 'payroll-locks',
-        canActivate: [permissionGuard('payroll.lock', '/home')],
-        loadComponent: () =>
-          import('./features/payroll-locks/payroll-locks.component').then(
-            (m) => m.PayrollLocksComponent,
-          ),
-      },
-      {
         path: 'payroll-runs',
         canActivate: [permissionGuard('payroll.view', '/home')],
         loadComponent: () =>

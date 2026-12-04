@@ -31,7 +31,6 @@ export * from './lib/directives/trim-input.directive';
 export * from './lib/guards/unsaved-changes.guard';
 export * from './lib/provide-no-autofill';
 export * from './lib/services/push.service';
-export * from './lib/services/payroll-lock.service';
 export * from './lib/services/payroll.service';
 export * from './lib/services/payroll-rates.service';
 export * from './lib/services/payroll-run.service';

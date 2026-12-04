@@ -67,7 +67,6 @@ projects/
 │       ├── leave/
 │       ├── roles/
 │       ├── policy/               # company policy (working week, leave rules)
-│       ├── payroll-locks/
 │       └── cash-advances/
 │
 └── shared-lib/src/lib/
@@ -130,7 +129,6 @@ management pages add a `permissionGuard`. The landing redirect is `/home` for ev
 /leave                 permissionGuard('leave.approve')
 /roles                 permissionGuard('roles.manage')
 /policy                permissionGuard('policy.manage')
-/payroll-locks         permissionGuard('payroll.lock')
 /cash-advances         permissionGuard('cashadvance.manage')
 /auth/**               login, forgot-password (public)
 ```
@@ -204,7 +202,6 @@ updateProfile(phoneNumber: string | null): Observable<void>
 | `AdminService` | Dashboard stats (`getDashboard()`) |
 | `LeaveService` | Leave requests, balances, bulk actions |
 | `CashAdvanceService` | Cash advance records (list, create, settle, delete) |
-| `PayrollLockService` | Payroll month locks (list, lock, reopen) |
 | `NotificationService` | Notification list + unread count |
 | `PushService` | Web Push public key + subscribe/unsubscribe |
 | `SignalRService` | WebSocket connection to `/hubs/shift` (the notifications hub; rename planned) |
@@ -718,6 +715,9 @@ step in one Serializable transaction (`PayrollRunWork.InTransactionAsync`), re-c
 - **Who may do what.** Preparing needs `payroll.manage`. Each line is signed off by the person's reporting manager (`payroll.signoff`, direct reports only)
   or the head of HR (`payroll.approve`); the head of HR approves the run. **Whoever started, edited or submitted a run, in any round, never signs or
   approves it; nobody signs their own line or approves a run that contains their own pay.** There is no single-person exception.
+- **Locking is the run's own step.** `payroll.lock` is the permission to lock an approved run; the separate month-lock page, API
+  (`/api/payroll-locks`) and `PayrollLocks` table were retired in 8f, so a run's `locked` state is the only record that a month is closed.
+  Nothing else freezes a month: leave stays editable after a lock and the difference comes back as an adjustment in a later run.
 - **The server decides what the page offers.** `PayrollRunDetailDto.AllowedActions` and `PayrollLineDto.CanSignOff` come from `PayrollRunActions`; the
   page draws only those buttons and never re-implements the rules.
 - **Frontend.** Pages never call the API: `PayrollRunStore`, `PayItemStore`, `CashAdvanceStore` (shared-lib) hold the signals and expose actions that
@@ -812,7 +812,7 @@ Every list screen shows its records as a **table (the list view)** by default, w
 - **Data:** cards render the same array the table renders (for client-paged lists a `p-paginator` over a sorted slice; for
   server-paged lists the store's current page), so search, filters, paging and every action work in both views. Bulk select
   shows a checkbox on the card (`.is-selected`).
-- **Where:** Staff, Roles, Cash Advances, Payroll Locks, Payroll Rates, Leave balances and summary, Salary history are
+- **Where:** Staff, Roles, Cash Advances, Payroll Rates, Leave balances and summary, Salary history are
   cards + table; Leave records, the overdue panel and My Leave history were already cards and are now grids.
 - **Check it by looking:** screenshot the running app at 1280 and 390 px (see the memory note on checking the UI visually).
 

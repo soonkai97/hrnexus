@@ -1,4 +1,3 @@
-using HRNexus.Application.Admin.Commands;
 using HRNexus.Application.CashAdvance.Commands;
 using HRNexus.Application.Common;
 using HRNexus.Application.Payroll.Commands.Run;
@@ -82,28 +81,14 @@ public class PayrollRunLockCommandTests
     // ── lock ──────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Locking_an_approved_run_locks_it_and_creates_the_months_lock_row()
+    public async Task Locking_an_approved_run_locks_it_and_says_so_in_the_audit_trail()
     {
         var (c, _) = await ApprovedAsync();
 
         await Lock(c);
 
         Assert.Equal(PayrollRunState.Locked, (await Load(c)).State);
-        var lockRow = await c.Kit.Db.PayrollLocks.SingleAsync();
-        Assert.Equal((2026, 10), (lockRow.Year, lockRow.Month));
         Assert.Contains(c.Kit.Audit.Entries, e => e.Action == "Locked" && e.Changes == "2026-10");
-    }
-
-    [Fact]
-    public async Task Locking_adopts_a_lock_row_that_already_exists_for_the_month()
-    {
-        var (c, _) = await ApprovedAsync();
-        c.Kit.Db.PayrollLocks.Add(PayrollLock.Create(2026, 10, "someone", "older manual lock"));
-        await c.Kit.Db.SaveChangesAsync();
-
-        await Lock(c);
-
-        Assert.Single(await c.Kit.Db.PayrollLocks.ToListAsync());
     }
 
     [Fact]
@@ -118,7 +103,7 @@ public class PayrollRunLockCommandTests
         c.RunId = await new StartPayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new StartPayrollRunCommand(2026, 10, c.P), CancellationToken.None);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Lock(c));
-        Assert.Empty(await k.Db.PayrollLocks.ToListAsync());
+        Assert.Equal(PayrollRunState.Draft, (await Load(c)).State);
     }
 
     // ── cash advances ─────────────────────────────────────────────────────────────
@@ -207,7 +192,6 @@ public class PayrollRunLockCommandTests
         await Reopen(c);
 
         Assert.Equal(PayrollRunState.Draft, (await Load(c)).State);
-        Assert.Empty(await c.Kit.Db.PayrollLocks.ToListAsync());
         Assert.Empty(await Repayments(c, advance!.Id));
         Assert.Equal(E.CashAdvance.Outstanding, await StatusOf(c, advance.Id));
         Assert.All((await Load(c)).Lines, l => Assert.False(l.IsSignedOff));
@@ -347,7 +331,7 @@ public class PayrollRunLockCommandTests
         await c.Kit.Db.SaveChangesAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Lock(c));
-        Assert.Empty(await c.Kit.Db.PayrollLocks.ToListAsync());
+        Assert.Equal(PayrollRunState.Approved, (await Load(c)).State);
     }
 
     [Fact]
@@ -450,29 +434,6 @@ public class PayrollRunLockCommandTests
         await new RecalculatePayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new RecalculatePayrollRunCommand(id, version, PayrollRunKit.Act(prep)), CancellationToken.None);
 
         Assert.DoesNotContain((await PayrollRunWorkForTests.LoadAsync(k.Db, id)).LineFor(alice.Id).Items, i => i.SourceId == advance.Id);
-    }
-
-    [Fact]
-    public async Task The_older_lock_and_reopen_actions_refuse_a_month_that_has_a_run()
-    {
-        var (c, _) = await ApprovedAsync();
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new LockPayrollPeriodCommandHandler(c.Kit.Db, c.Kit.Audit).Handle(new LockPayrollPeriodCommand(2026, 10, "admin"), CancellationToken.None));
-        await Lock(c);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new ReopenPayrollPeriodCommandHandler(c.Kit.Db, c.Kit.Audit).Handle(new ReopenPayrollPeriodCommand(2026, 10, "admin"), CancellationToken.None));
-        Assert.Single(await c.Kit.Db.PayrollLocks.ToListAsync());
-    }
-
-    [Fact]
-    public async Task The_older_lock_action_still_works_for_a_month_with_no_run()
-    {
-        var k = new PayrollRunKit();
-
-        var id = await new LockPayrollPeriodCommandHandler(k.Db, k.Audit).Handle(new LockPayrollPeriodCommand(2026, 8, "admin"), CancellationToken.None);
-
-        Assert.NotEqual(Guid.Empty, id);
     }
 
     [Fact]

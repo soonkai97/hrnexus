@@ -9,8 +9,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Generator } from '@angular/service-worker/config';
 
-const config = JSON.parse(fs.readFileSync(new URL('../projects/web/ngsw-config.json', import.meta.url), 'utf8'));
-const patterns = new Generator({}, '/').processDataGroups(config).flatMap((g) => g.patterns).map((p) => new RegExp(p));
+const config = JSON.parse(
+  fs.readFileSync(new URL('../projects/web/ngsw-config.json', import.meta.url), 'utf8'),
+);
+const patterns = new Generator({}, '/')
+  .processDataGroups(config)
+  .flatMap((g) => g.patterns)
+  .map((p) => new RegExp(p));
 const origin = 'http://localhost:8080';
 const cached = (path) => patterns.some((r) => r.test(origin + path));
 

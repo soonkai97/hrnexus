@@ -30,6 +30,7 @@ public class TestDbContext(DbContextOptions<TestDbContext> options)
     public DbSet<E.PayrollLock>          PayrollLocks           => Set<E.PayrollLock>();
     public DbSet<E.CashAdvance>          CashAdvances           => Set<E.CashAdvance>();
     public DbSet<E.PayrollRun>           PayrollRuns            => Set<E.PayrollRun>();
+    public DbSet<E.Payslip>              Payslips               => Set<E.Payslip>();
     public DbSet<E.PayItem>              PayItems               => Set<E.PayItem>();
     public DbSet<E.CashAdvanceRepayment> CashAdvanceRepayments  => Set<E.CashAdvanceRepayment>();
 
@@ -62,6 +63,7 @@ public class TestDbContext(DbContextOptions<TestDbContext> options)
         mb.Entity<E.PayrollRunUnpaidDay>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<E.PayrollRunWarning>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<E.PayrollAdjustment>().Property(x => x.Id).ValueGeneratedNever();
+        mb.Entity<E.Payslip>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<E.PayrollRun>(b =>
         {
             b.Property(r => r.Id).ValueGeneratedNever();

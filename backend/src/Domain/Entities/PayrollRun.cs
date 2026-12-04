@@ -69,7 +69,7 @@ public class PayrollRun
     public int      PolicyVersion      { get; private set; }
     /// <summary>The working week the figures were calculated under (0 for a run made before it was recorded).</summary>
     public int      WorkingDaysMask    { get; private set; }
-    /// <summary>Set when payslips or a bank file were produced (Phase 8e); a run that was exported cannot be reopened.</summary>
+    /// <summary>Set when a person took their payslip (Phase 8d) or a bank file was produced (Phase 8e); a run that was exported cannot be reopened.</summary>
     public DateTime? ExportedAt        { get; private set; }
     public DateTime CreatedAt          { get; private set; }
 
@@ -294,7 +294,7 @@ public class PayrollRun
         BackToDraft(PayrollRunAction.Reopened, by, now, null);
     }
 
-    /// <summary>Phase 8e calls this when payslips or a bank file leave the system.</summary>
+    /// <summary>Called when a payslip reaches its owner (8d) or a bank file is produced (8e): the figures can no longer change under their number.</summary>
     public void MarkExported(DateTime now)
     {
         EnsureState(PayrollRunState.Locked, "Only a locked run can be exported.");

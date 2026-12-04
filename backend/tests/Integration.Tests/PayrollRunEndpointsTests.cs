@@ -70,9 +70,9 @@ public class PayrollRunEndpointsTests(PostgresFixture fx)
             return role.Id;
         }
 
-        async Task<Staff> PersonAsync(string id, Guid? role = null, decimal? basic = null, Guid? reportsTo = null)
+        async Task<Staff> PersonAsync(string id, Guid? role = null, decimal? basic = null, Guid? reportsTo = null, string? icNo = null)
         {
-            var s = Staff.Create(id, "First", id, null, hash, role is { } r ? [r] : [], dateOfBirth: new DateTime(1990, 3, 4));
+            var s = Staff.Create(id, "First", id, null, hash, role is { } r ? [r] : [], icNo: icNo, dateOfBirth: new DateTime(1990, 3, 4));
             s.SetEmployment("citizen", new DateOnly(2024, 1, 1), null);
             s.SetReportsTo(reportsTo);
             seed.Staff.Add(s);
@@ -87,7 +87,7 @@ public class PayrollRunEndpointsTests(PostgresFixture fx)
         var signoffRole = await RoleAsync("MANAGERS", P.PayrollSignoff);
         var mgr = await PersonAsync("MGR", signoffRole, 5000m);
         var other = await PersonAsync("OTHERMGR", signoffRole, 5000m);
-        await PersonAsync("ALICE", basic: 3000m, reportsTo: mgr.Id);
+        await PersonAsync("ALICE", basic: 3000m, reportsTo: mgr.Id, icNo: "900101-14-5678");
         await PersonAsync("BOB", basic: 4000m, reportsTo: other.Id);
         foreach (var key in new[] { P.PayrollView, P.PayrollManage, P.PayrollApprove, P.PayrollSignoff, P.PayrollLock, P.PayrollReopen })
             await PersonAsync("U_" + key.Replace("payroll.", "").ToUpperInvariant(), await RoleAsync("ONLY" + key.Replace("payroll.", "").ToUpperInvariant(), key));
@@ -223,6 +223,74 @@ public class PayrollRunEndpointsTests(PostgresFixture fx)
 
         Assert.Equal(HttpStatusCode.NoContent, (await head.PostAsJsonAsync($"/api/payroll/runs/{id}/reopen", new { expectedVersion = await VersionOfAsync(head, id) })).StatusCode);
         Assert.Equal("draft", (await JsonAsync(await head.GetAsync($"/api/payroll/runs/{id}"))).GetProperty("summary").GetProperty("state").GetString());
+    }
+
+    // ── payslips (8d) ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// WHY: the payslip is the most private paper the company issues. It exists only for a locked month, only its owner
+    /// (or someone who may see payroll) can fetch it, an id that is not yours looks exactly like one that does not
+    /// exist, the file is locked with a password, and the stored copy is ciphertext in the database.
+    /// </summary>
+    [Fact]
+    public async Task A_locked_month_issues_locked_payslips_that_only_their_owner_or_payroll_viewers_can_fetch()
+    {
+        using var env = await NewEnvAsync();
+        var prep = await LoginAsync(env, "PREP");
+        var head = await LoginAsync(env, "HEAD");
+        var alice = await LoginAsync(env, "ALICE");
+        var bob = await LoginAsync(env, "BOB");
+        var anonymous = env.Factory.CreateClient();
+        var id = await StartAsync(prep);
+        await prep.PostAsJsonAsync($"/api/payroll/runs/{id}/submit", new { expectedVersion = await VersionOfAsync(prep, id) });
+        await head.PostAsJsonAsync($"/api/payroll/runs/{id}/signoff-all", new { expectedVersion = await VersionOfAsync(head, id) });
+        await head.PostAsJsonAsync($"/api/payroll/runs/{id}/approve", new { expectedVersion = await VersionOfAsync(head, id) });
+
+        // Nothing is issued before the lock.
+        Assert.Empty((await JsonAsync(await alice.GetAsync("/api/payslips/mine"))).EnumerateArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await head.PostAsJsonAsync($"/api/payroll/runs/{id}/lock", new { expectedVersion = await VersionOfAsync(head, id) })).StatusCode);
+
+        var aliceSlip = Assert.Single((await JsonAsync(await alice.GetAsync("/api/payslips/mine"))).EnumerateArray().ToList());
+        Assert.Equal("202610-ALICE", aliceSlip.GetProperty("number").GetString());
+        var aliceSlipId = aliceSlip.GetProperty("id").GetGuid();
+        var bobSlipId = Assert.Single((await JsonAsync(await bob.GetAsync("/api/payslips/mine"))).EnumerateArray().ToList()).GetProperty("id").GetGuid();
+
+        // The owner gets a PDF that is encrypted; the head of HR can fetch it too.
+        var file = await alice.GetAsync($"/api/payslips/{aliceSlipId}/file");
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Equal("application/pdf", file.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("no-store", file.Headers.CacheControl?.ToString());
+        var bytes = await file.Content.ReadAsByteArrayAsync();
+        Assert.StartsWith("%PDF-", System.Text.Encoding.Latin1.GetString(bytes, 0, 5));
+        Assert.Contains("/Encrypt", System.Text.Encoding.Latin1.GetString(bytes));
+        Assert.Equal(HttpStatusCode.OK, (await head.GetAsync($"/api/payslips/{aliceSlipId}/file")).StatusCode);
+
+        // Someone else's id, a made-up id and no sign-in: 404, 404, 401. Alice cannot read the register either.
+        Assert.Equal(HttpStatusCode.NotFound, (await alice.GetAsync($"/api/payslips/{bobSlipId}/file")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await alice.GetAsync($"/api/payslips/{Guid.NewGuid()}/file")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/payslips/{bobSlipId}/file")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await alice.GetAsync("/api/payslips/register?year=2026&month=10")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await head.GetAsync("/api/payslips/register?year=2026&month=13")).StatusCode);
+
+        // Bob has no IC or passport on file, so there is no password: refused, never sent unlocked.
+        Assert.Equal(HttpStatusCode.Conflict, (await bob.GetAsync($"/api/payslips/{bobSlipId}/file")).StatusCode);
+
+        var register = (await JsonAsync(await head.GetAsync("/api/payslips/register?year=2026&month=10"))).EnumerateArray().ToList();
+        Assert.Equal(["ALICE", "BOB", "MGR", "OTHERMGR"], register.Select(r => r.GetProperty("staffId").GetString()));
+
+        // At rest the PDF is ciphertext, not base64 of a "%PDF-" file.
+        await using (var db = fx.NewDbOn(env.Database))
+        {
+            var raw = await db.Database.SqlQuery<string>($"""SELECT "Content" AS "Value" FROM "Payslips" LIMIT 1""").SingleAsync();
+            Assert.StartsWith("enc1:", raw);
+            Assert.DoesNotContain("JVBERi0", raw);   // base64 of "%PDF-"
+        }
+
+        // Alice took her payslip above, so the month can no longer be reopened: one number never means two sets of figures.
+        var reopen = await head.PostAsJsonAsync($"/api/payroll/runs/{id}/reopen", new { expectedVersion = await VersionOfAsync(head, id) });
+        Assert.Equal(HttpStatusCode.Conflict, reopen.StatusCode);
+        Assert.Single((await JsonAsync(await alice.GetAsync("/api/payslips/mine"))).EnumerateArray().ToList());
     }
 
     // ── a manager sees only their own team ────────────────────────────────────────

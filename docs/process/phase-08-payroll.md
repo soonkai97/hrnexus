@@ -76,7 +76,8 @@ This phase is too large for one pass (Rule 13). It is delivered as **six sub-pha
 
 ### 8d: Payslip PDF and staff view (about 1.5 days)
 
-- Payslip generation (server-side PDF) with the divisor used and a line-by-line explanation; payslip numbering `YYYYMM-<staffId>`; stored on lock, hidden again on reopen.
+- Payslip generation (server-side PDF) with the divisor used and a line-by-line explanation; payslip numbering `YYYYMM-<staffId>`; stored on lock, removed again on reopen.
+- **Encryption (owner's decision, 4 Dec 2026):** the stored PDF is encrypted at rest like every pay figure, and the downloaded copy is also a password-protected PDF (AES-256). The password is the last 6 digits of the person's IC number (last 6 characters of the passport number when there is no IC); with neither on file the download is refused.
 - Staff app page `/payslips` (own only) and admin "payslip register" (per month).
 - Tests: a staff member can never fetch another person's payslip (BOLA), PDF contains the right figures.
 
@@ -428,6 +429,29 @@ Opus review, all four must-fix findings fixed with a failing test first:
 - `DueAsync` reads each of up to 12 locked months inside the Serializable transaction (Start, Recalculate, Submit, leave-out). Loading the 12 months' leave and salaries once is a later optimisation if retries show up.
 - Submitting can find a proposal the page has not shown yet; the run is refused with a message that says to recalculate.
 - Not covered by E2E: a locked month needs verified rate rows, which cannot be undone on the shared Docker database; the adjustment paths are proven in the Application suite (21 tests) and on Postgres.
+
+### 8d built (4 Dec 2026) and its opus review
+
+**Built:** `Payslip` (one per paid person, made when the run locks in the same Serializable transaction, removed on reopen; the PDF is encrypted at rest; migration `Payslips`), `PayslipBuilder` (frozen figures to a document), `IPayslipRenderer` with `PdfSharpPayslipRenderer` (A4, divisor and unpaid days explained, AES-256 password copy), `GET /api/payslips/mine | register | {id}/file`, shared-lib `PayslipService` / `PayslipStore` / `FileSaverService`, the pages `/payslips` and `/payslip-register`, `fonts-liberation` in the API image and the CI `api` job, and a Dependabot ignore for PDFsharp 6.3 and later (AGPL).
+
+Opus review, fixed with a failing test first unless noted:
+
+| Finding                                                                                                                                    | Severity  | Resolution                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A reopened and relocked month could give the same payslip number different figures after a person had already downloaded it                | Important | The owner's first download marks the run exported (the 8e flag), so it cannot be reopened; payroll staff checking a file does not count. Corrections go through next month's adjustments |
+| A host without the font failed downloads as well as locks (the singleton's constructor registered the font, and the error showed to staff) | Important | The font is registered only when a payslip is drawn; `Protect` works on bytes                                                                                                            |
+| A 300-character description printed over its amount                                                                                        | Important | Descriptions are cut with "..." to the width left beside the amount (a renderer test)                                                                                                    |
+| The last 6 IC digits are a small key space (about 700 thousand), so they stop casual opening, not a determined attacker                    | Important | Accepted and written down: it protects a file in Downloads, a forwarded email or a shared device. The real controls are the owner check, `payroll.view` and encryption at rest           |
+| A test claimed to prove the PDF does not recalculate but nothing changed between approve and lock; lock atomicity was untested             | Rule 9    | Added: a raise after approval does not reach the payslip; a renderer that throws leaves the run approved with no lock row and no payslips                                                |
+| The object URL was released straight after the click, which can leave a blank tab on iOS                                                   | Nit       | Released a second later                                                                                                                                                                  |
+
+**Accepted, for the owner or a later step:**
+
+- **Non-Latin names** (for example Chinese characters) print as empty boxes: Liberation Sans has none. Names are stored as typed, so this needs a second font if staff records hold them.
+- **Rendering inside the lock transaction.** Locking draws N PDFs inside the Serializable transaction (and again on a retry), and reopen loads each stored PDF only to delete it. Fine for tens of staff; at hundreds, draw before the transaction and delete by key.
+- **Response time** differs a little between someone else's real payslip id and a made-up one (extra permission queries). Ids are random and only the register lists them, so this is not exploitable in practice.
+- **PDFsharp stays on 6.2.4** (last MIT release). Moving to 6.3 or later is a licence decision for the owner (AGPL source disclosure, or a paid licence).
+- The PDF layout was checked by reading its text back, not by eye (a screenshot check was blocked): look at one real payslip after the first lock.
 
 ---
 

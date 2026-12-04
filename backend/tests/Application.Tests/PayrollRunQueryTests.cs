@@ -380,7 +380,7 @@ public class PayrollRunQueryTests
 
         Assert.Equal(["lock", "return"], (await DetailFor(s, s.Head)).AllowedActions);
 
-        await new LockPayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new LockPayrollRunCommand(s.RunId, s.Version, PayrollRunKit.Act(s.Head)), CancellationToken.None);
+        await new LockPayrollRunCommandHandler(k.Db, k.Audit, k.Clock, k.Payslips).Handle(new LockPayrollRunCommand(s.RunId, s.Version, PayrollRunKit.Act(s.Head)), CancellationToken.None);
 
         Assert.Equal(["reopen"], (await DetailFor(s, s.Head)).AllowedActions);
         Assert.Empty((await DetailFor(s, s.Prep)).AllowedActions);

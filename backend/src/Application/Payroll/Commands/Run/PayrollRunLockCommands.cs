@@ -1,4 +1,5 @@
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Application.Payroll.Payslips;
 using HRNexus.Domain.Constants;
 using HRNexus.Domain.Entities;
 using HRNexus.Domain.Payroll;
@@ -15,7 +16,7 @@ namespace HRNexus.Application.Payroll.Commands.Run;
 /// </summary>
 public record LockPayrollRunCommand(Guid RunId, long ExpectedVersion, PayrollActor By) : IRequest;
 
-public class LockPayrollRunCommandHandler(IAppDbContext db, IAuditService audit, IDateTimeProvider clock)
+public class LockPayrollRunCommandHandler(IAppDbContext db, IAuditService audit, IDateTimeProvider clock, IPayslipRenderer payslips)
     : IRequestHandler<LockPayrollRunCommand>
 {
     public async Task Handle(LockPayrollRunCommand req, CancellationToken ct) =>
@@ -62,6 +63,12 @@ public class LockPayrollRunCommandHandler(IAppDbContext db, IAuditService audit,
             if (!await db.PayrollLocks.AnyAsync(l => l.Year == run.Year && l.Month == run.Month, c))
                 db.PayrollLocks.Add(PayrollLock.Create(run.Year, run.Month, req.By.Name, "Payroll run"));
 
+            // One payslip for everyone paid, drawn from the frozen figures in the same transaction: the month is never
+            // locked without its payslips, and a payslip never exists for figures that were not locked.
+            foreach (var line in run.Lines.Where(l => !l.Excluded))
+                db.Payslips.Add(Payslip.Create(run.Id, line.EmployeeId, run.Year, run.Month, line.StaffId,
+                    payslips.Render(PayslipBuilder.Build(run, line, now)), now));
+
             await db.SaveChangesAsync(c);
             await PayrollRunWork.AuditAsync(audit, run, "Locked", req.By, c);
             return 0;
@@ -92,6 +99,9 @@ public class ReopenPayrollRunCommandHandler(IAppDbContext db, IAuditService audi
 
             var lockRow = await db.PayrollLocks.FirstOrDefaultAsync(l => l.Year == run.Year && l.Month == run.Month, c);
             if (lockRow is not null) db.PayrollLocks.Remove(lockRow);
+
+            // The figures are no longer final, so their payslips go; locking again issues them anew under the same numbers.
+            db.Payslips.RemoveRange(await db.Payslips.Where(p => p.RunId == run.Id).ToListAsync(c));
 
             var repayments = await db.CashAdvanceRepayments.Where(r => r.RunId == run.Id).ToListAsync(c);
             if (repayments.Count > 0)

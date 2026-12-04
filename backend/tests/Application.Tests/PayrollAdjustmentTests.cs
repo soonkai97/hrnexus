@@ -51,7 +51,7 @@ public class PayrollAdjustmentTests
         await new SubmitPayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new SubmitPayrollRunCommand(runId, c.Version(runId), c.P), CancellationToken.None);
         await new SignOffAllPayrollLinesCommandHandler(k.Db, k.Audit, k.Clock).Handle(new SignOffAllPayrollLinesCommand(runId, c.Version(runId), c.H), CancellationToken.None);
         await new ApprovePayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new ApprovePayrollRunCommand(runId, c.Version(runId), c.H), CancellationToken.None);
-        await new LockPayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new LockPayrollRunCommand(runId, c.Version(runId), c.H), CancellationToken.None);
+        await new LockPayrollRunCommandHandler(k.Db, k.Audit, k.Clock, k.Payslips).Handle(new LockPayrollRunCommand(runId, c.Version(runId), c.H), CancellationToken.None);
     }
 
     private static async Task<E.LeaveRequest> UnpaidLeaveAsync(Ctx c, DateTime day, string status = "approved", E.Staff? who = null)

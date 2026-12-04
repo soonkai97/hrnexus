@@ -44,6 +44,7 @@ public interface IAppDbContext
     DbSet<PayrollLock>           PayrollLocks            { get; }
     DbSet<HRNexus.Domain.Entities.CashAdvance> CashAdvances { get; }
     DbSet<PayrollRun>           PayrollRuns             { get; }
+    DbSet<Payslip>              Payslips                { get; }
     DbSet<PayItem>              PayItems                { get; }
     DbSet<CashAdvanceRepayment> CashAdvanceRepayments   { get; }
     Task<int> SaveChangesAsync(CancellationToken ct = default);

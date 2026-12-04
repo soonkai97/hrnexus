@@ -68,11 +68,11 @@ public class GetPayslipFileQueryHandler(IAppDbContext db, IPayslipRenderer rende
         }
 
         var owner = await db.Staff.AsNoTracking().FirstAsync(s => s.Id == slip.EmployeeId, ct);
-        var password = PayslipPassword.For(owner.IcNo, owner.PassportNo)
+        var lockCode = PayslipPassword.For(owner.IcNo, owner.PassportNo)
             ?? throw new InvalidOperationException(
                 "This payslip is locked with the last 6 digits of the IC number (or the last 6 characters of the passport number), and none is on file. Add one to the staff record first.");
 
-        var content = renderer.Protect(slip.Pdf(), password);
+        var content = renderer.Protect(slip.Pdf(), lockCode);
 
         // The person has their own payslip now. From here the month's figures cannot change under that number, so the
         // run can no longer be reopened (corrections go through next month's adjustments). Someone in payroll checking the

@@ -89,7 +89,7 @@ public class PayrollRunEndpointsTests(PostgresFixture fx)
         var other = await PersonAsync("OTHERMGR", signoffRole, 5000m);
         await PersonAsync("ALICE", basic: 3000m, reportsTo: mgr.Id, icNo: "900101-14-5678");
         await PersonAsync("BOB", basic: 4000m, reportsTo: other.Id);
-        foreach (var key in new[] { P.PayrollView, P.PayrollManage, P.PayrollApprove, P.PayrollSignoff, P.PayrollLock, P.PayrollReopen })
+        foreach (var key in new[] { P.PayrollView, P.PayrollManage, P.PayrollApprove, P.PayrollSignoff, P.PayrollLock, P.PayrollReopen, P.PayrollExport })
             await PersonAsync("U_" + key.Replace("payroll.", "").ToUpperInvariant(), await RoleAsync("ONLY" + key.Replace("payroll.", "").ToUpperInvariant(), key));
         return env;
     }
@@ -146,8 +146,10 @@ public class PayrollRunEndpointsTests(PostgresFixture fx)
             (HttpMethod.Post, $"/api/payroll/runs/{run}/approve", [P.PayrollApprove]),
             (HttpMethod.Post, $"/api/payroll/runs/{run}/lock", [P.PayrollLock]),
             (HttpMethod.Post, $"/api/payroll/runs/{run}/reopen", [P.PayrollReopen]),
+            (HttpMethod.Get, $"/api/payroll/runs/{run}/exports/summary", [P.PayrollExport]),
+            (HttpMethod.Get, $"/api/payroll/runs/{run}/exports/bank", [P.PayrollExport]),
         ];
-        var keys = new[] { P.PayrollView, P.PayrollManage, P.PayrollApprove, P.PayrollSignoff, P.PayrollLock, P.PayrollReopen };
+        var keys = new[] { P.PayrollView, P.PayrollManage, P.PayrollApprove, P.PayrollSignoff, P.PayrollLock, P.PayrollReopen, P.PayrollExport };
         var anonymous = env.Factory.CreateClient();
         var clients = new Dictionary<string, HttpClient>();
         foreach (var key in keys) clients[key] = await LoginAsync(env, "U_" + key.Replace("payroll.", "").ToUpperInvariant());
@@ -291,6 +293,62 @@ public class PayrollRunEndpointsTests(PostgresFixture fx)
         var reopen = await head.PostAsJsonAsync($"/api/payroll/runs/{id}/reopen", new { expectedVersion = await VersionOfAsync(head, id) });
         Assert.Equal(HttpStatusCode.Conflict, reopen.StatusCode);
         Assert.Single((await JsonAsync(await alice.GetAsync("/api/payslips/mine"))).EnumerateArray().ToList());
+    }
+
+    // ── exports (8e) ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// WHY: the bank file and statutory listings carry every account and IC number and tell the bank whom to pay. Only a
+    /// holder of payroll.export may take them, only from a locked run, a bad request is a 400 and not a crash, nothing
+    /// may be cached, and the first file that leaves the company freezes the month.
+    /// </summary>
+    [Fact]
+    public async Task Payroll_files_come_only_from_a_locked_run_only_to_an_export_holder_and_the_first_one_freezes_the_month()
+    {
+        using var env = await NewEnvAsync();
+        var prep = await LoginAsync(env, "PREP");
+        var head = await LoginAsync(env, "HEAD");
+        var exporter = await LoginAsync(env, "U_EXPORT");
+        var anonymous = env.Factory.CreateClient();
+        var id = await StartAsync(prep);
+        await prep.PutAsJsonAsync($"/api/payroll/runs/{id}/lines/{env.Ids["ALICE"]}", new { pcb = 100m, excluded = false, expectedVersion = await VersionOfAsync(prep, id) });
+        await prep.PostAsJsonAsync($"/api/payroll/runs/{id}/submit", new { expectedVersion = await VersionOfAsync(prep, id) });
+        await head.PostAsJsonAsync($"/api/payroll/runs/{id}/signoff-all", new { expectedVersion = await VersionOfAsync(head, id) });
+        await head.PostAsJsonAsync($"/api/payroll/runs/{id}/approve", new { expectedVersion = await VersionOfAsync(head, id) });
+
+        // Before the lock the figures can still change: no file.
+        Assert.Equal(HttpStatusCode.Conflict, (await exporter.GetAsync($"/api/payroll/runs/{id}/exports/summary")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await head.PostAsJsonAsync($"/api/payroll/runs/{id}/lock", new { expectedVersion = await VersionOfAsync(head, id) })).StatusCode);
+
+        // Seeing and locking payroll is not exporting it; nor is being signed out.
+        Assert.Equal(HttpStatusCode.Forbidden, (await head.GetAsync($"/api/payroll/runs/{id}/exports/bank")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await prep.GetAsync($"/api/payroll/runs/{id}/exports/summary")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/payroll/runs/{id}/exports/summary")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await exporter.GetAsync($"/api/payroll/runs/{id}/exports/payslips")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await exporter.GetAsync($"/api/payroll/runs/{id}/exports/bank?format=cimb-biz")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await exporter.GetAsync($"/api/payroll/runs/{Guid.NewGuid()}/exports/summary")).StatusCode);
+
+        // The summary: a CSV, never cached, and it does not freeze the month.
+        var summary = await exporter.GetAsync($"/api/payroll/runs/{id}/exports/summary");
+        Assert.Equal(HttpStatusCode.OK, summary.StatusCode);
+        Assert.Equal("text/csv", summary.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("no-store", summary.Headers.CacheControl?.ToString());
+        Assert.Equal("payroll-2026-10-summary.csv", summary.Content.Headers.ContentDisposition?.FileName);
+        var text = await summary.Content.ReadAsStringAsync();
+        Assert.Contains("ALICE", text);
+        Assert.Contains("BOB", text);
+
+        // Nobody in this company has a bank account on file yet: the bank file is empty and says four people were not paid by it.
+        var bank = await exporter.GetAsync($"/api/payroll/runs/{id}/exports/bank");
+        Assert.Equal(HttpStatusCode.OK, bank.StatusCode);
+        Assert.Equal("4", bank.Headers.GetValues("X-Rows-Omitted").Single());
+
+        // The PCB listing carries only the hand-entered figure, with the IC number.
+        var pcb = (await exporter.GetStringAsync($"/api/payroll/runs/{id}/exports/pcb")).TrimStart('﻿').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(["Staff ID,Name,IC or passport,PCB amount", "ALICE,First ALICE,900101-14-5678,100.00"], pcb);
+
+        // A bank file and a statutory listing have gone out, so the month cannot be reopened under them.
+        Assert.Equal(HttpStatusCode.Conflict, (await head.PostAsJsonAsync($"/api/payroll/runs/{id}/reopen", new { expectedVersion = await VersionOfAsync(head, id) })).StatusCode);
     }
 
     // ── a manager sees only their own team ────────────────────────────────────────

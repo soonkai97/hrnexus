@@ -15,7 +15,9 @@ import { Tag } from 'primeng/tag';
 import { Textarea } from 'primeng/textarea';
 import {
   ConfirmService,
+  PAYROLL_EXPORTS,
   PayrollAdjustment,
+  PayrollExportOption,
   PayrollItemLine,
   PayrollRunAction,
   PayrollRunLine,
@@ -106,6 +108,30 @@ export class PayrollRunDetailComponent implements OnInit, OnDestroy {
   /** Whether the server offers the signed-in person this action on this run. */
   can(action: PayrollRunAction): boolean {
     return this.store.can(action);
+  }
+
+  readonly exports = PAYROLL_EXPORTS;
+
+  /**
+   * Takes one file of the locked run. The first bank or statutory file closes the month (it can no longer be reopened), so the
+   * person is asked once before that happens; after it, and for the summary, the file is just saved.
+   */
+  takeFile(option: PayrollExportOption): void {
+    const go = () => this.store.exportFile(option.kind).subscribe();
+    if (!option.closesMonth || this.summary()?.exportedAt) {
+      go();
+      return;
+    }
+    this.confirmSvc
+      .confirm({
+        title: `Take the ${option.label} file`,
+        message:
+          "Once a bank or statutory file is taken, this month can no longer be reopened. A mistake found later is corrected in next month's run.",
+        confirmLabel: 'Take the file',
+      })
+      .subscribe((ok) => {
+        if (ok) go();
+      });
   }
 
   /** Keeps or dismisses a correction for an earlier month. */

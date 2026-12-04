@@ -3,6 +3,7 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PayrollRunService } from '../services/payroll-run.service';
 import { ToastService } from '../services/toast.service';
+import { FileSaverService } from '../services/file-saver.service';
 import {
   PayrollAdjustment,
   PayrollRunDetail,
@@ -23,7 +24,12 @@ import { PayrollRunStore } from './payroll-run.store';
 describe('PayrollRunStore', () => {
   let store: PayrollRunStore;
   let svc: Record<string, ReturnType<typeof vi.fn>>;
-  let toast: { success: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
+  let toast: {
+    success: ReturnType<typeof vi.fn>;
+    error: ReturnType<typeof vi.fn>;
+    warning: ReturnType<typeof vi.fn>;
+  };
+  let saver: { save: ReturnType<typeof vi.fn> };
 
   const line = (over: Partial<PayrollRunLine> = {}): PayrollRunLine => ({
     employeeId: 'e1',
@@ -127,14 +133,21 @@ describe('PayrollRunStore', () => {
       approve: vi.fn().mockReturnValue(of({ version: 8 })),
       lock: vi.fn().mockReturnValue(of(void 0)),
       reopen: vi.fn().mockReturnValue(of(void 0)),
+      exportFile: vi
+        .fn()
+        .mockReturnValue(
+          of({ blob: new Blob(['x']), fileName: 'payroll-2026-10-bank.csv', omitted: 0 }),
+        ),
       teamRuns: vi.fn().mockReturnValue(of([teamRun('r1')])),
       team: vi.fn().mockReturnValue(of(team())),
     };
-    toast = { success: vi.fn(), error: vi.fn() };
+    toast = { success: vi.fn(), error: vi.fn(), warning: vi.fn() };
+    saver = { save: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         { provide: PayrollRunService, useValue: svc },
         { provide: ToastService, useValue: toast },
+        { provide: FileSaverService, useValue: saver },
       ],
     });
     store = TestBed.inject(PayrollRunStore);
@@ -244,6 +257,54 @@ describe('PayrollRunStore', () => {
       expectedVersion: 7,
     });
     expect(svc['get']).toHaveBeenCalledTimes(9);
+  });
+
+  // ── files (8e) ────────────────────────────────────────────────────────────────
+
+  it('taking a file saves it under the name the server gave, says so, and reads the run again (the first bank file closes the month)', () => {
+    store.open('r1');
+
+    store.exportFile('bank').subscribe();
+
+    expect(svc['exportFile']).toHaveBeenCalledWith('r1', 'bank');
+    expect(saver.save).toHaveBeenCalledWith(expect.any(Blob), 'payroll-2026-10-bank.csv');
+    expect(toast.success).toHaveBeenCalledWith('Saved payroll-2026-10-bank.csv.');
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(svc['get']).toHaveBeenCalledTimes(2); // the page must stop offering "reopen" once a bank file is out
+  });
+
+  it('says plainly when the bank file could not pay someone, so nobody is left unpaid by accident', () => {
+    store.open('r1');
+    svc['exportFile'].mockReturnValue(
+      of({ blob: new Blob(['x']), fileName: 'payroll-2026-10-bank.csv', omitted: 3 }),
+    );
+
+    store.exportFile('bank').subscribe();
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      '3 people have no bank account on file and are not in the bank file. Pay them another way.',
+    );
+    svc['exportFile'].mockReturnValue(
+      of({ blob: new Blob(['x']), fileName: 'payroll-2026-10-bank.csv', omitted: 1 }),
+    );
+    store.exportFile('bank').subscribe();
+    expect(toast.warning).toHaveBeenLastCalledWith(
+      '1 person has no bank account on file and is not in the bank file. Pay them another way.',
+    );
+  });
+
+  it('a refused file saves nothing, says why and completes without emitting', () => {
+    store.open('r1');
+    svc['exportFile'].mockReturnValue(
+      throwError(() => ({ error: { error: 'Files can only be made from a locked run.' } })),
+    );
+    let emitted = false;
+
+    store.exportFile('summary').subscribe(() => (emitted = true));
+
+    expect(saver.save).not.toHaveBeenCalled();
+    expect(emitted).toBe(false);
+    expect(toast.error).toHaveBeenCalledWith('Files can only be made from a locked run.');
   });
 
   it('an action emits once on success, so a page can close its dialog', () => {

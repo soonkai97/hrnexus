@@ -111,4 +111,13 @@ describe('groupedPermissions', () => {
     }
     expect(permissionDescription('payroll.signoff')).toContain('direct reports');
   });
+
+  /** WHY: the export files hold bank accounts and IC numbers, so an administrator must be able to grant them on their own, knowing they close the month. */
+  it('lists payroll.export under Finance with a label and a description that says it closes the month', () => {
+    const finance = groupedPermissions(['payroll.export']).find(g => g.label === 'Finance');
+
+    expect(finance?.keys).toEqual(['payroll.export']);
+    expect(permissionLabel('payroll.export')).toBe('Export payroll files');
+    expect(permissionDescription('payroll.export')).toContain('closes the month');
+  });
 });

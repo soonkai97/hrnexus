@@ -6,14 +6,14 @@ using HRNexus.Domain.Entities;
 namespace HRNexus.Application.Payroll;
 
 /// <summary>Which payroll permissions the caller holds right now (read from the database, never from a cached token).</summary>
-public sealed record PayrollCaller(Guid Id, bool Manage, bool Approve, bool Signoff, bool Lock, bool Reopen)
+public sealed record PayrollCaller(Guid Id, bool Manage, bool Approve, bool Signoff, bool Lock, bool Reopen, bool Export)
 {
     public static async Task<PayrollCaller> LoadAsync(IAppDbContext db, Guid id, CancellationToken ct)
     {
         async Task<bool> Holds(string key) => (await PermissionHolders.GetIdsAsync(db, key, ct)).Contains(id);
         return new PayrollCaller(id, await Holds(AppConstants.Permissions.PayrollManage), await Holds(AppConstants.Permissions.PayrollApprove),
             await Holds(AppConstants.Permissions.PayrollSignoff), await Holds(AppConstants.Permissions.PayrollLock),
-            await Holds(AppConstants.Permissions.PayrollReopen));
+            await Holds(AppConstants.Permissions.PayrollReopen), await Holds(AppConstants.Permissions.PayrollExport));
     }
 }
 
@@ -33,6 +33,7 @@ public static class PayrollRunActions
     public const string Return = "return";
     public const string Lock = "lock";
     public const string Reopen = "reopen";
+    public const string Export = "export";
 
     public static IReadOnlyList<string> For(PayrollRun run, PayrollCaller who)
     {
@@ -58,8 +59,9 @@ public static class PayrollRunActions
                 if (who.Lock) actions.Add(Lock);
                 if (who.Approve) actions.Add(Return);
                 break;
-            case PayrollRunState.Locked when who.Reopen && run.ExportedAt is null:
-                actions.Add(Reopen);
+            case PayrollRunState.Locked:
+                if (who.Reopen && run.ExportedAt is null) actions.Add(Reopen);
+                if (who.Export) actions.Add(Export);
                 break;
         }
         return actions;

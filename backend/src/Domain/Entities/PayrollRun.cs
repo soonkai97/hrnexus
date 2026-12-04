@@ -290,7 +290,7 @@ public class PayrollRun
     {
         EnsureState(PayrollRunState.Locked, "Only a locked run can be reopened.");
         if (ExportedAt is not null)
-            throw new InvalidOperationException("Payslips or a bank file were already produced for this run, so it cannot be reopened.");
+            throw new InvalidOperationException("Payslips, a bank file or a statutory listing were already produced for this run, so it cannot be reopened.");
         BackToDraft(PayrollRunAction.Reopened, by, now, null);
     }
 

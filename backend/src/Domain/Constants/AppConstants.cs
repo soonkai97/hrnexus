@@ -28,14 +28,15 @@ public static class AppConstants
         public const string PayrollSignoff     = "payroll.signoff";     // manager: sign off the lines of your direct reports
         public const string PayrollReopen      = "payroll.reopen";      // reopen a locked payroll run
         public const string PayrollRatesVerify = "payroll.rates.verify"; // confirm statutory rate rows (separate from preparing payroll)
-        public const string RolesManage        = "roles.manage";        // roles + rates + permissions
+        public const string PayrollExport      = "payroll.export";      // download a locked run's summary, bank file and statutory listings
+        public const string RolesManage       = "roles.manage";        // roles + rates + permissions
         public const string CashAdvanceManage  = "cashadvance.manage";  // record/settle staff cash advances
 
         /// <summary>Every catalog key — used for validation and seeding system roles.</summary>
         public static readonly IReadOnlyList<string> All = new[]
         {
             StaffView, StaffManage, LeaveApprove, LeaveManage, PolicyManage,
-            ReportsView, PayrollView, PayrollManage, PayrollLock, PayrollApprove, PayrollSignoff, PayrollReopen, PayrollRatesVerify,
+            ReportsView, PayrollView, PayrollManage, PayrollLock, PayrollApprove, PayrollSignoff, PayrollReopen, PayrollRatesVerify, PayrollExport,
             RolesManage, CashAdvanceManage,
         };
 

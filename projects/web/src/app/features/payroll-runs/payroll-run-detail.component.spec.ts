@@ -6,6 +6,7 @@ import { MessageService, ConfirmationService } from 'primeng/api';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   ConfirmService,
+  FileSaverService,
   PayrollRunAction,
   PayrollRunDetail,
   PayrollRunLine,
@@ -107,6 +108,11 @@ describe('PayrollRunDetailComponent', () => {
       lock: vi.fn().mockReturnValue(of(void 0)),
       reopen: vi.fn().mockReturnValue(of(void 0)),
       delete: vi.fn().mockReturnValue(of(void 0)),
+      exportFile: vi
+        .fn()
+        .mockReturnValue(
+          of({ blob: new Blob(['x']), fileName: 'payroll-2026-10-bank.csv', omitted: 0 }),
+        ),
     };
     toast = { success: vi.fn(), error: vi.fn() };
     confirmSvc = { confirm: vi.fn().mockReturnValue(of(true)) };
@@ -119,6 +125,7 @@ describe('PayrollRunDetailComponent', () => {
         { provide: PayrollRunService, useValue: svc },
         { provide: ToastService, useValue: toast },
         { provide: ConfirmService, useValue: confirmSvc },
+        { provide: FileSaverService, useValue: { save: vi.fn() } },
         MessageService,
         ConfirmationService,
       ],
@@ -228,6 +235,50 @@ describe('PayrollRunDetailComponent', () => {
     component.approve();
 
     expect(svc['approve']).not.toHaveBeenCalled();
+  });
+
+  // ── files (8e) ────────────────────────────────────────────────────────────────
+
+  it('offers the files only when the server lists "export" for this person', () => {
+    load(detail('locked', [line()], { allowedActions: ['reopen'] }));
+    expect(component.can('export')).toBe(false);
+
+    load(detail('locked', [line()], { allowedActions: ['reopen', 'export'] }));
+    expect(component.can('export')).toBe(true);
+  });
+
+  it('asks before the first bank or statutory file, because it closes the month, and takes nothing if the answer is no', () => {
+    load(detail('locked', [line()], { allowedActions: ['reopen', 'export'] }));
+    confirmSvc.confirm.mockReturnValue(of(false));
+
+    for (const kind of ['bank', 'epf', 'socso', 'eis', 'pcb'] as const)
+      component.takeFile(component.exports.find((e) => e.kind === kind)!);
+
+    expect(confirmSvc.confirm).toHaveBeenCalledTimes(5);
+    expect(svc['exportFile']).not.toHaveBeenCalled();
+  });
+
+  it('takes the file once the person agrees, and the summary never asks because it does not close the month', () => {
+    load(detail('locked', [line()], { allowedActions: ['reopen', 'export'] }));
+
+    component.takeFile(component.exports.find((e) => e.kind === 'bank')!);
+    expect(confirmSvc.confirm).toHaveBeenCalledTimes(1);
+    expect(svc['exportFile']).toHaveBeenCalledWith('r1', 'bank');
+
+    component.takeFile(component.exports.find((e) => e.kind === 'summary')!);
+    expect(confirmSvc.confirm).toHaveBeenCalledTimes(1);
+    expect(svc['exportFile']).toHaveBeenLastCalledWith('r1', 'summary');
+  });
+
+  it('does not ask again once a file has already closed the month', () => {
+    const closed = detail('locked', [line()], { allowedActions: ['export'] });
+    closed.summary.exportedAt = '2026-12-01T00:00:00Z';
+    load(closed);
+
+    component.takeFile(component.exports.find((e) => e.kind === 'epf')!);
+
+    expect(confirmSvc.confirm).not.toHaveBeenCalled();
+    expect(svc['exportFile']).toHaveBeenCalledWith('r1', 'epf');
   });
 
   it('a refused action shows the server reason and reloads so the page is current again', () => {

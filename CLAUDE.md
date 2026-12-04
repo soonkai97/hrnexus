@@ -671,6 +671,16 @@ or hourly pay without a new phase document.
 - **Masking**: salary is returned **only** by `GET /api/staff/{id}/salary` (`payroll.view`); `POST` and
   `PUT /api/staff/{id}/employment` need `payroll.manage`. The ordinary staff endpoints never carry salary.
 - **Audit rows say THAT pay changed and from when, never the amounts or the account number.**
+- **A salary row cannot start in a month a run has frozen.** `AddSalaryProfileCommand` refuses (409) an `EffectiveFrom` in or before the latest
+  month in which a submitted, approved or locked run has the person, as pay items are refused. The bank file pays the account on the latest
+  row on or before the month's last day, read when the file is taken, so without this a row dated inside an approved month could change the
+  payee after the approver (who never sees account numbers) looked. A correction for a frozen month means returning or reopening the run first.
+- **The service worker never caches pay data.** Its URL patterns are tested as substrings of the full URL, so `/api/staff/**` (or `/api/staff/*`)
+  also catches `/api/staff/{id}/salary` and `/pay-items` and would keep salary and bank accounts in Cache Storage after sign-out; it ignores
+  `Cache-Control`. `ngsw-config.json` caches only `/api/staff/roles` (the staff list carries IC, passport, birth date and phone, and the last six IC digits open
+  payslips, so it is not cached either). `AuthService.logout()` deletes the worker's data caches as defence in depth, but a running worker keeps
+  its open cache handle, so not caching is the real protection; and `scripts/ngsw-config.test.mjs` (in `npm run guard:test`) fails if a pay or payslip URL ever matches. Add new API
+  groups to the config only after reading that test.
 - Employment details on `Staff` (`CitizenshipStatus`: `citizen` | `permanent-resident`, start and end date)
   are what payroll proration and statutory class need. Pay history is a payroll record kept for the retention
   period, so it is not removed when a person is deleted.
@@ -715,15 +725,18 @@ step in one Serializable transaction (`PayrollRunWork.InTransactionAsync`), re-c
 - **Who may do what.** Preparing needs `payroll.manage`. Each line is signed off by the person's reporting manager (`payroll.signoff`, direct reports only)
   or the head of HR (`payroll.approve`); the head of HR approves the run. **Whoever started, edited or submitted a run, in any round, never signs or
   approves it; nobody signs their own line or approves a run that contains their own pay.** There is no single-person exception.
+  **Known gap (accepted, see the payroll ADR):** this looks only at the run's own history. A person who set up an input the run picks up (a salary row, a pay item, a cash advance) is not counted as its preparer, so do not give one person every payroll key, and do not use the administrator role as the approver.
 - **Locking is the run's own step.** `payroll.lock` is the permission to lock an approved run; the separate month-lock page, API
   (`/api/payroll-locks`) and `PayrollLocks` table were retired in 8f, so a run's `locked` state is the only record that a month is closed.
-  Nothing else freezes a month: leave stays editable after a lock and the difference comes back as an adjustment in a later run.
+  Nothing else freezes a month: leave stays editable after a lock and the difference comes back as an adjustment in a later run. Only leave
+  is adjusted: a changed employment end date or a salary change for a frozen month is not corrected afterwards (salary rows are refused, see
+  above; employment dates are an open question for the accountant).
 - **The server decides what the page offers.** `PayrollRunDetailDto.AllowedActions` and `PayrollLineDto.CanSignOff` come from `PayrollRunActions`; the
   page draws only those buttons and never re-implements the rules.
 - **Frontend.** Pages never call the API: `PayrollRunStore`, `PayItemStore`, `CashAdvanceStore` (shared-lib) hold the signals and expose actions that
   emit once on success and complete empty on refusal (the reason is already toasted). Follow this for new screens.
-- **Inputs.** `PayrollRunInputs.LoadAsync` reads everything; `PayrollInputBuilder` (pure) turns it into the calculator input; kept adjustments, one-off
-  items and the PCB are layered on with `PayrollRunWork.WithRunInputs`. The cash advance guards, lock and reopen are in `PayrollRunLockCommands.cs`.
+- **Inputs.** `PayrollRunInputs.LoadAsync` reads everything; `PayrollInputBuilder` (pure) turns it into the calculator input; kept adjustments
+  and the PCB are layered on with `PayrollRunWork.WithRunInputs`. The cash advance guards, lock and reopen are in `PayrollRunLockCommands.cs`.
 
 **Adjustments (8c-7).** A locked run is never changed. When a run is started or recalculated, `PayrollAdjustments.DueAsync` compares each earlier locked
 run (up to `AppConstants.Payroll.AdjustmentLookbackMonths`, 12) with what the leave module says now, per person and leave, and the draft offers the
@@ -1216,13 +1229,13 @@ Set-Location backend
 dotnet test
 ```
 
-### Baseline — as of 2026-12-04, after 8f-1 (0 gaps, all green)
+### Baseline — as of 2026-12-04, after 8f-2 (0 gaps, all green)
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
-| shared-lib (services + stores + guards + auth) | 39 | 382 | ✅ |
+| shared-lib (services + stores + guards + auth) | 40 | 385 | ✅ |
 | web components | 22 | 649 | ✅ |
-| backend Application.Tests | — | 1015 | ✅ |
+| backend Application.Tests | — | 1021 | ✅ |
 | backend Integration.Tests (Testcontainers) | — | 92 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
 | E2E (Playwright) | 18 | 84 | ✅ |
@@ -1334,12 +1347,12 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 **Test commands:**
 ```powershell
 # Frontend (from repo root)
-npx ng test shared-lib --no-watch   # 382 tests
+npx ng test shared-lib --no-watch   # 385 tests
 npx ng test web        --no-watch   # 649 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1125 tests (1015 Application + 92 Integration + 18 Infrastructure)
+dotnet test                          # 1131 tests (1021 Application + 92 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

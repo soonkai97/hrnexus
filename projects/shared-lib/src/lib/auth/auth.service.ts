@@ -41,7 +41,9 @@ export class AuthService {
   login(request: LoginRequest): Observable<AuthResponse> {
     // Server sets the httpOnly auth cookies on this response; we only persist the user profile.
     return this.http.post<AuthResponse>('/api/auth/login', request).pipe(
-      tap(res => { if (res.user) this.storeSession(res); })
+      tap((res) => {
+        if (res.user) this.storeSession(res);
+      }),
     );
   }
 
@@ -57,7 +59,7 @@ export class AuthService {
     // The refresh token rides along in its httpOnly cookie — no body needed. The server rotates it
     // and re-sets both cookies on the response.
     return this.http.post<AuthResponse>('/api/auth/refresh', {}).pipe(
-      tap(res => this.storeSession(res)),
+      tap((res) => this.storeSession(res)),
       catchError((err: HttpErrorResponse) => {
         // Only a genuine 401 (the server rejected the refresh token) means the session is really
         // dead — log out then. A transient failure (dropped mobile request, 5xx, or a 503 during a
@@ -65,7 +67,7 @@ export class AuthService {
         // session, let this one request fail, and it'll succeed on the next retry.
         if (err.status === 401) this.logout();
         return throwError(() => err);
-      })
+      }),
     );
   }
 
@@ -73,14 +75,38 @@ export class AuthService {
     // Best-effort server-side logout: expires the auth cookies and clears the DB refresh token.
     // We clear local state and navigate immediately regardless of the network result; the in-flight
     // request still completes and its Set-Cookie clears the cookies.
-    this._loggingOut.set(true);   // signal guards to allow the navigation without prompting
-    this.http.post<void>('/api/auth/logout', {}).subscribe({ error: () => { /* ignore */ } });
+    this._loggingOut.set(true); // signal guards to allow the navigation without prompting
+    this.http.post<void>('/api/auth/logout', {}).subscribe({
+      error: () => {
+        /* ignore */
+      },
+    });
     localStorage.removeItem(USER_KEY);
     this._user.set(null);
-    this.permissions.clear();   // don't let the next user inherit cached permissions
-    this.router.navigate(['/auth/login'])
-      .catch(() => false)   // never let a navigation rejection leak; we still reset below
+    this.permissions.clear(); // don't let the next user inherit cached permissions
+    this.clearCachedApiAnswers();
+    this.router
+      .navigate(['/auth/login'])
+      .catch(() => false) // never let a navigation rejection leak; we still reset below
       .finally(() => this._loggingOut.set(false));
+  }
+
+  /**
+   * The service worker keeps API answers in Cache Storage, keyed by URL and not by person, so on a shared device the next
+   * person could be served the last one's data. Its data caches (never the app files) are deleted on sign-out; best effort.
+   */
+  private clearCachedApiAnswers(): void {
+    try {
+      if (typeof caches === 'undefined') return;
+      void caches
+        .keys()
+        .then((names) =>
+          Promise.all(names.filter((n) => n.includes(':data:')).map((n) => caches.delete(n))),
+        )
+        .catch(() => undefined);
+    } catch {
+      /* Cache Storage blocked: sign-out still completes */
+    }
   }
 
   private storeSession(res: AuthResponse): void {

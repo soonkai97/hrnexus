@@ -1,5 +1,7 @@
 using HRNexus.Application.CashAdvance.Commands;
 using HRNexus.Application.Common;
+using HRNexus.Application.Common.Interfaces;
+using HRNexus.Application.Payroll.Commands;
 using HRNexus.Application.Payroll.Commands.Run;
 using HRNexus.Application.Staff.Commands;
 using HRNexus.Application.Tests.Infrastructure;
@@ -106,6 +108,75 @@ public class PayrollRunLockCommandTests
         Assert.Equal(PayrollRunState.Draft, (await Load(c)).State);
     }
 
+    // ── salary rows against a frozen month ────────────────────────────────────────
+
+    private sealed class Someone : ICurrentUserService
+    {
+        public Guid? UserId => null;
+        public string? UserName => "preparer";
+    }
+
+    private static Task AddSalary(Ctx c, string effectiveFrom, string account = "9999000011") =>
+        new AddSalaryProfileCommandHandler(c.Kit.Db, c.Kit.Audit, new Someone()).Handle(
+            new AddSalaryProfileCommand(c.Alice.Id, 3000m, "monthly", DateOnly.Parse(effectiveFrom), "Maybank", account, "Alice"), CancellationToken.None);
+
+    /// <summary>
+    /// WHY: the bank file pays the account on the person's latest salary row on or before the month's last day, read when the
+    /// file is taken. If a row could still be dated inside a month after it was approved, whoever prepared the run could change
+    /// a payee after the approver looked, and the approver never sees account numbers.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-10-01")]
+    [InlineData("2026-10-31")]
+    [InlineData("2026-03-15")]
+    public async Task A_salary_row_cannot_be_dated_inside_or_before_a_month_a_run_has_frozen(string effectiveFrom)
+    {
+        var (c, _) = await ApprovedAsync();
+        var before = await c.Kit.Db.SalaryProfiles.AsNoTracking().CountAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AddSalary(c, effectiveFrom));
+
+        Assert.Equal(before, await c.Kit.Db.SalaryProfiles.AsNoTracking().CountAsync());
+    }
+
+    [Fact]
+    public async Task A_salary_row_is_refused_as_soon_as_the_run_is_submitted_not_only_once_it_is_approved()
+    {
+        var k = new PayrollRunKit();
+        await k.SeedAndVerifyRatesAsync(true);
+        var prep = await k.PreparerAsync();
+        var hohr = await k.HeadOfHrAsync();
+        var alice = await k.PersonAsync("ALICE", 3000m);
+        var c = new Ctx { Kit = k, Prep = prep, Hohr = hohr, Alice = alice };
+        c.RunId = await new StartPayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new StartPayrollRunCommand(2026, 10, c.P), CancellationToken.None);
+        await new SubmitPayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new SubmitPayrollRunCommand(c.RunId, c.Version, c.P), CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AddSalary(c, "2026-10-20"));
+    }
+
+    [Fact]
+    public async Task A_salary_row_dated_after_the_frozen_month_is_still_allowed_because_it_cannot_change_that_months_payee()
+    {
+        var (c, _) = await ApprovedAsync();
+        await Lock(c);
+
+        await AddSalary(c, "2026-11-01");
+
+        Assert.Equal(2, await c.Kit.Db.SalaryProfiles.AsNoTracking().CountAsync(p => p.EmployeeId == c.Alice.Id));
+    }
+
+    [Fact]
+    public async Task A_salary_row_is_allowed_again_once_the_run_is_back_in_draft()
+    {
+        var (c, _) = await ApprovedAsync();
+        await Lock(c);
+        await Reopen(c);
+
+        await AddSalary(c, "2026-10-15");
+
+        Assert.Equal(2, await c.Kit.Db.SalaryProfiles.AsNoTracking().CountAsync(p => p.EmployeeId == c.Alice.Id));
+    }
+
     // ── cash advances ─────────────────────────────────────────────────────────────
 
     [Fact]
@@ -184,7 +255,7 @@ public class PayrollRunLockCommandTests
     // ── reopen ────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Reopening_puts_back_the_draft_the_lock_row_the_repayments_and_the_advance_status()
+    public async Task Reopening_puts_back_the_draft_the_repayments_and_the_advance_status()
     {
         var (c, advance) = await ApprovedAsync(3000m, advance: 500m);
         await Lock(c);

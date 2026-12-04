@@ -1,5 +1,6 @@
 using HRNexus.Application.Common.Interfaces;
 using HRNexus.Application.Payroll.Commands.Run;
+using HRNexus.Application.Payroll.Exports;
 using HRNexus.Application.Payroll.Queries;
 using HRNexus.Domain.Constants;
 using MediatR;
@@ -11,7 +12,7 @@ namespace HRNexus.Api.Controllers;
 /// <summary>
 /// The monthly payroll run. Reading needs payroll.view (the figures are pay), preparing needs payroll.manage, approving
 /// and returning need payroll.approve (the head of HR), signing off a line needs payroll.signoff or payroll.approve,
-/// locking needs payroll.lock and reopening payroll.reopen. A manager's own view of their team needs only payroll.signoff.
+/// locking needs payroll.lock, reopening payroll.reopen and the export files payroll.export. A manager's own view of their team needs only payroll.signoff.
 /// The acting person is always the signed-in user; no request body can name someone else. Errors come back through the
 /// exception middleware (400 invalid, 403 not allowed, 404 not found, 409 wrong state or a changed run), and none of them
 /// carries an amount.
@@ -28,6 +29,7 @@ public class PayrollRunsController(IMediator mediator, ICurrentUserService curre
     private const string SignoffOrApprove = Prefix + AppConstants.Permissions.PayrollSignoff + "|" + AppConstants.Permissions.PayrollApprove;
     private const string Lock = Prefix + AppConstants.Permissions.PayrollLock;
     private const string Reopen = Prefix + AppConstants.Permissions.PayrollReopen;
+    private const string Export = Prefix + AppConstants.Permissions.PayrollExport;
 
     private PayrollActor Actor() => new(
         currentUser.UserId ?? throw new UnauthorizedAccessException("Sign in to continue."),
@@ -130,6 +132,21 @@ public class PayrollRunsController(IMediator mediator, ICurrentUserService curre
     {
         await mediator.Send(new LockPayrollRunCommand(id, body.ExpectedVersion, Actor()), ct);
         return NoContent();
+    }
+
+    /// <summary>
+    /// A file from a locked run: <c>summary</c>, <c>bank</c> (with <c>?format=</c>), <c>epf</c>, <c>socso</c>, <c>eis</c> or <c>pcb</c>.
+    /// Needs payroll.export. It carries bank accounts and IC numbers, so no cache may keep a copy; <c>X-Rows-Omitted</c> says
+    /// how many people the bank file could not pay because they have no account on file.
+    /// </summary>
+    [HttpGet("{id:guid}/exports/{kind}")]
+    [Authorize(Policy = Export)]
+    public async Task<IActionResult> ExportFile(Guid id, string kind, [FromQuery] string? format, CancellationToken ct)
+    {
+        var file = await mediator.Send(new ExportPayrollRunCommand(id, kind, format, Actor()), ct);
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Rows-Omitted"] = file.RowsOmitted.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return File(file.Content, file.ContentType, file.FileName);
     }
 
     [HttpPost("{id:guid}/reopen")]

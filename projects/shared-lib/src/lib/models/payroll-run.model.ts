@@ -53,7 +53,60 @@ export type PayrollRunAction =
   | 'approve'
   | 'return'
   | 'lock'
-  | 'reopen';
+  | 'reopen'
+  | 'export';
+
+/** The files a locked run can be turned into (the server's `exports/{kind}` route). */
+export type PayrollExportKind = 'summary' | 'bank' | 'epf' | 'socso' | 'eis' | 'pcb';
+
+export interface PayrollExportOption {
+  kind: PayrollExportKind;
+  label: string;
+  hint: string;
+  /** A file that leaves the company: the first one taken closes the month, so it can no longer be reopened. */
+  closesMonth: boolean;
+}
+
+export const PAYROLL_EXPORTS: readonly PayrollExportOption[] = [
+  {
+    kind: 'summary',
+    label: 'Summary',
+    hint: "Every person's pay in one sheet. Internal; does not close the month.",
+    closesMonth: false,
+  },
+  {
+    kind: 'bank',
+    label: 'Bank file',
+    hint: 'Whom to pay and how much. People with no bank account on file are left out. Upload it as it is: opening and saving it in Excel can change account numbers.',
+    closesMonth: true,
+  },
+  {
+    kind: 'epf',
+    label: 'EPF',
+    hint: 'EPF taken from each person and from the employer.',
+    closesMonth: true,
+  },
+  {
+    kind: 'socso',
+    label: 'SOCSO',
+    hint: 'SOCSO taken from each person and from the employer.',
+    closesMonth: true,
+  },
+  {
+    kind: 'eis',
+    label: 'EIS',
+    hint: 'EIS taken from each person and from the employer.',
+    closesMonth: true,
+  },
+  { kind: 'pcb', label: 'PCB', hint: 'The monthly tax deducted, as entered.', closesMonth: true },
+];
+
+/** A downloaded payroll file: its bytes, the name the server gave it, and how many people the bank file could not pay. */
+export interface PayrollExportResult {
+  blob: Blob;
+  fileName: string;
+  omitted: number;
+}
 
 export interface PayrollRunStep {
   action: string;

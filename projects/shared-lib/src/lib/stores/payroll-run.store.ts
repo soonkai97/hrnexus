@@ -1,10 +1,12 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { EMPTY, Observable, catchError, map, tap } from 'rxjs';
 import { PayrollRunService } from '../services/payroll-run.service';
+import { FileSaverService } from '../services/file-saver.service';
 import { ToastService } from '../services/toast.service';
 import { apiErrorMessage } from '../auth/error.interceptor';
 import {
   PayrollAdjustment,
+  PayrollExportKind,
   PayrollRunAction,
   PayrollRunDetail,
   PayrollRunLine,
@@ -36,6 +38,7 @@ export interface RunLineEdit {
 export class PayrollRunStore {
   private readonly svc = inject(PayrollRunService);
   private readonly toast = inject(ToastService);
+  private readonly saver = inject(FileSaverService);
 
   // ── the list ──────────────────────────────────────────────────────────────────
   readonly #runs = signal<PayrollRunSummary[]>([]);
@@ -207,6 +210,29 @@ export class PayrollRunStore {
 
   reopen(): Observable<unknown> {
     return this.act(() => this.svc.reopen(this.id(), this.version()), 'Reopened as a draft.');
+  }
+
+  /**
+   * Takes one file of the locked run and hands it to the browser's save flow. The run is read again afterwards, because the
+   * first bank or statutory file closes the month (the server then stops offering "reopen"). When the bank file could not pay
+   * someone, the page says so: nobody is left unpaid by accident.
+   */
+  exportFile(kind: PayrollExportKind): Observable<unknown> {
+    return this.act(
+      () =>
+        this.svc.exportFile(this.id(), kind).pipe(
+          tap((file) => {
+            this.saver.save(file.blob, file.fileName);
+            if (file.omitted > 0) {
+              const one = file.omitted === 1;
+              this.toast.warning(
+                `${file.omitted} ${one ? 'person has' : 'people have'} no bank account on file and ${one ? 'is' : 'are'} not in the bank file. Pay them another way.`,
+              );
+            }
+          }),
+        ),
+      (file) => `Saved ${file.fileName}.`,
+    );
   }
 
   // ── a manager's view ──────────────────────────────────────────────────────────

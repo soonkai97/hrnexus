@@ -118,6 +118,52 @@ describe('PayrollRunService', () => {
     });
   });
 
+  it('exportFile() GETs the file as a blob and reads the name and the omitted count from the headers', () => {
+    let result: { blob: Blob; fileName: string; omitted: number } | undefined;
+    service.exportFile('r1', 'bank').subscribe((r) => (result = r));
+
+    const req = http.expectOne('/api/payroll/runs/r1/exports/bank');
+    expect(req.request.method).toBe('GET');
+    expect(req.request.responseType).toBe('blob');
+    req.flush(new Blob(['Staff ID\r\n']), {
+      headers: {
+        'Content-Disposition':
+          "attachment; filename=payroll-2026-10-bank.csv; filename*=UTF-8''payroll-2026-10-bank.csv",
+        'X-Rows-Omitted': '2',
+      },
+    });
+
+    expect(result?.fileName).toBe('payroll-2026-10-bank.csv');
+    expect(result?.omitted).toBe(2);
+    expect(result?.blob.size).toBe(10);
+  });
+
+  it('exportFile() falls back to a plain name and no omissions when the server sends neither header', () => {
+    let result: { fileName: string; omitted: number } | undefined;
+    service.exportFile('r1', 'summary').subscribe((r) => (result = r));
+
+    http.expectOne('/api/payroll/runs/r1/exports/summary').flush(new Blob(['x']));
+
+    expect(result).toMatchObject({ fileName: 'payroll-summary.csv', omitted: 0 });
+  });
+
+  it('exportFile() turns a refusal into an error that carries the server’s reason', async () => {
+    const failed = new Promise<{ status: number; error: { error: string } }>((resolve) =>
+      service.exportFile('r1', 'bank').subscribe({ error: (e) => resolve(e) }),
+    );
+
+    http
+      .expectOne('/api/payroll/runs/r1/exports/bank')
+      .flush(new Blob([JSON.stringify({ error: 'You are not allowed to export payroll.' })]), {
+        status: 403,
+        statusText: 'Forbidden',
+      });
+
+    const e = await failed;
+    expect(e.status).toBe(403);
+    expect(e.error.error).toBe('You are not allowed to export payroll.');
+  });
+
   it('teamRuns() and team() read the manager views', () => {
     service.teamRuns().subscribe();
     http.expectOne('/api/payroll/runs/team').flush([]);

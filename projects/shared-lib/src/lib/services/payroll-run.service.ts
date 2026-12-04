@@ -1,7 +1,10 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
+import { blobErrorAsJson, fileNameFrom } from '../utils/blob-http';
 import {
+  PayrollExportKind,
+  PayrollExportResult,
   PayrollRunDetail,
   PayrollRunSummary,
   PayrollTeam,
@@ -100,6 +103,23 @@ export class PayrollRunService {
 
   reopen(id: string, expectedVersion: number): Observable<void> {
     return this.http.post<void>(`${this.base}/${id}/reopen`, { expectedVersion });
+  }
+
+  /**
+   * One file of a locked run (payroll.export). It holds bank accounts and IC numbers, so it is only ever saved to the
+   * person's device, never kept. A refusal is turned back into a normal error so the page can show the server's reason.
+   */
+  exportFile(id: string, kind: PayrollExportKind): Observable<PayrollExportResult> {
+    return this.http
+      .get(`${this.base}/${id}/exports/${kind}`, { responseType: 'blob', observe: 'response' })
+      .pipe(
+        map((res) => ({
+          blob: res.body ?? new Blob(),
+          fileName: fileNameFrom(res, `payroll-${kind}.csv`),
+          omitted: Number(res.headers.get('X-Rows-Omitted') ?? 0),
+        })),
+        blobErrorAsJson<PayrollExportResult>(),
+      );
   }
 
   /** Runs that have people who report to the signed-in manager (payroll.signoff only; no money). */

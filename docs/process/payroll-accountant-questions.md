@@ -39,6 +39,15 @@ Our current rows are simple percentages of the wage (placeholders). We believe t
 - **Decision already made:** the system does **not** calculate PCB yet. You or the payroll preparer will type the PCB amount per person each month (with a reason). Please confirm how you will supply it.
 - **For later:** the year-end statement (EA form) is not built yet; tell us if you need a particular layout.
 
+## 6a. Files for the bank and the authorities
+
+The system writes a **generic CSV** for each of these from a locked month. They are lists of what the month took, not the official upload layouts.
+
+- **Bank:** which bank and which bulk-payment layout (for example IBG, or the bank's own template) does the company use? Until we know, the bank file is: staff ID, beneficiary, bank, account number, amount, reference.
+- **EPF, SOCSO, EIS:** which upload format do you file with (EPF i-Akaun, SOCSO ASSIST, EIS)? Please send the official template. The listing shows each person's gross pay "for reference", because the wage the contribution is worked out on is not stored per person.
+- **PCB:** which layout does your e-PCB or CP39 submission need? Today the listing is staff ID, name, IC or passport, and the amount typed in.
+- **Account numbers:** the bank file must be uploaded exactly as downloaded. If someone opens and saves it in Excel, an account number with leading zeros can lose them.
+
 ## 7. Before the first real payroll
 
 We recommend a **3-month parallel run** (the system and your manual calculation side by side for about 20 sample staff) before anyone is paid from the system, and a sign-off that the rates above are verified. Can you support that?

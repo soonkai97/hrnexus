@@ -455,6 +455,53 @@ Opus review, fixed with a failing test first unless noted:
 
 ---
 
+### 8e built (5 Dec 2026) and its opus review
+
+**Built:** `payroll.export`; `ExportPayrollRunCommand` (summary, bank, EPF, SOCSO, EIS, PCB from a locked run), `CsvWriter` (formula-safe text, fixed-format money), `IBankFileFormat` with the generic CSV, `GET /api/payroll/runs/{id}/exports/{kind}`, the `export` action, `PayrollRunStore.exportFile`, the "Files" strip on the run page, and `blobErrorAsJson` (also used by `PayslipService`).
+
+Opus review, each fixed with a failing test first unless noted:
+
+| Finding                                                                                                                                                             | Severity  | Resolution                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A raise (entered through a form that opens with empty bank fields) is the latest salary row and has no account, so the person silently dropped out of the bank file | Important | The account is the latest row on or before month end that names one. Tests: a raise keeps the person; a newer account replaces the older; a row after the month is not used |
+| The exported mark was saved on its own and the audit row after it, so a failing audit left a frozen month with no record and no file                                | Important | The mark and the audit row are saved together before the file is returned. Test: a failing audit store leaves the run unfrozen                                              |
+| Excel turns an all-digit account number into a number (leading zeros lost) if someone re-saves the bank file                                                        | Important | Accepted and written down: the page hint and the accountant questions say to upload the file as downloaded. A bank-specific format can fix the layout                       |
+| Whole salary rows were decrypted to read three bank fields                                                                                                          | Nit       | Only the bank columns are selected                                                                                                                                          |
+| The "left out" test could pass even if the filter were deleted (the person had nothing to list anyway)                                                              | Rule 9    | The person now has an account and a PCB, and a twin case proves he is in every file when not left out                                                                       |
+| The `payroll.reopen` description and the reopen error still said "a bank file" only                                                                                 | Nit       | Both now name the statutory listings too                                                                                                                                    |
+
+**Accepted, for the owner or a later step:** the statutory listings are generic and not the official upload layouts (questions file, 6a); a deliberately cleared bank account cannot be expressed in an append-only salary history, so a person who closes their account must be given a new row with the new account; two first exports at once give one of them a harmless 409; the run page layout was not checked by eye.
+
+---
+
+## 8e detailed plan: exports (5 Dec 2026)
+
+The scope line above says exports are generated "before lock". The code says otherwise: `PayrollRun.MarkExported` and the reopen guard exist only for a **locked** run, and 8d already uses them. **Decision: exports are made from a locked run only.** The run is final, so the file always matches the payslips, and "reopen only before a bank or statutory file was exported" has one meaning.
+
+**Permission.** New key `payroll.export` (Finance group), separate from `payroll.view` and `payroll.manage`. It is re-checked in the database (`PayrollAccess`), not read from the cached token. The administrator role receives it at the next start like every catalog key; other roles get it by a grant after deploy.
+
+**Four kinds of file, one route each** (`GET /api/payroll/runs/{id}/exports/{route}`, route as in the table, `payroll.export`, locked run only, else 409; `Cache-Control: no-store`; UTF-8 CSV with a byte-order mark so Excel reads names correctly):
+
+| File              | Route                 | Columns                                                                                        | Marks the run exported |
+| ----------------- | --------------------- | ---------------------------------------------------------------------------------------------- | ---------------------- |
+| Payroll summary   | `summary`             | Staff ID, name, gross, each deduction group, net, employer cost, bank account on file (yes/no) | No (an internal view)  |
+| Bank payment file | `bank?format=`        | Staff ID, beneficiary, bank, account number, amount (net), reference `Salary YYYY-MM`          | **Yes**                |
+| Statutory listing | `epf`, `socso`, `eis` | Staff ID, name, IC (else passport), gross pay for reference, employee amount, employer amount  | **Yes**                |
+| PCB listing       | `pcb`                 | Staff ID, name, IC (else passport), PCB amount                                                 | **Yes**                |
+
+- **Who is in a file:** people in the run who were not left out; statutory and PCB listings skip people whose amount is zero. The bank file lists only people with net pay above zero **and** an account: the latest salary row on or before the month end that names one (a raise is entered without bank fields, so a blank account means "not entered again", not "no account"); the others are counted in the `X-Rows-Omitted` header (the page tells the user) and shown as "no" in the summary. A person with no account is paid another way (PRD Q7).
+- **Bank format.** `IBankFileFormat` (key, file suffix, `Build(rows)`), one implementation `generic`, chosen by `?format=` (unknown key is a 400). A bank's own layout (PRD Q3) is a new class and one registry line; no other change.
+- **CSV safety.** One `CsvWriter` for every file: quotes and doubles `"`, quotes cells with a comma or line break, and a **text** cell that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'` so a spreadsheet never runs it. Numbers are written by code (`0.00`, invariant culture, no thousands separator) and are never passed through that rule.
+- **The first export of a run** sets `ExportedAt` (so reopen is refused). Payslip downloads by the owner still do the same. A concurrent change is a clean 409 "try again".
+- **Audit.** One row per file: entity `PayrollRun`, action `Exported <kind>` (for example `Exported bank`), changes `YYYY-MM` only. It is saved in the same transaction as the exported mark, so a month is never frozen without a record of who took the file. **Never an amount, an account number or an IC number.**
+- **The server decides the button.** `allowedActions` gains `export` when the run is locked and the caller holds `payroll.export`. The run page draws a "Files" strip from it and never works the rule out itself; the first bank or statutory file asks for confirmation because it closes the month.
+
+**Assumptions for the owner and accountant (each goes in the questions file):** the statutory listings are generic lists of what the run took, **not** the EPF, SOCSO, EIS or e-PCB upload layouts (those need the official templates); "gross pay for reference" is shown because the contribution wage base is not stored on the line; the bank file has no header or footer line; the bank file must be uploaded as it is, because Excel turns an all-digit account number into a number (leading zeros lost).
+
+**Tests first (intent, not output):** a non-holder gets 403 and a holder of `payroll.view` alone also gets 403; an approved (unlocked) run is refused with 409; a file never carries a person who was left out; a name starting `=` or `@` is neutralised and an ordinary name is unchanged; the bank file leaves out a person with no account and says how many; bank, statutory and PCB files flip the run to exported and reopen is then refused, the summary does not; the audit row names the month and no figure; the bank file's amounts are the frozen net figures even after a later salary change.
+
+---
+
 ## Scope
 
 ### Out of scope (deferred)

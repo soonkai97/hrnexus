@@ -757,6 +757,24 @@ them when it works out cash advance repayments. A refund counts toward no EPF, S
 - **Frontend.** `PayslipService` / `PayslipStore` / `FileSaverService` (shared-lib); pages `/payslips` (My Payslips, any signed-in account, table or cards) and `/payslip-register`
   (`payroll.view`, one month). The PDF is fetched as a blob and an error body is read back out of the blob so the server's reason is shown.
 
+### Payroll exports (Phase 8e)
+
+- **Locked runs only.** `GET /api/payroll/runs/{id}/exports/{kind}` (`summary | bank | epf | socso | eis | pcb`, `?format=` for the bank file) needs
+  `payroll.export`, re-checked in the database (`PayrollAccess`), and a **locked** run (409 otherwise). `payroll.export` is separate from
+  `payroll.view`, `payroll.manage` and `payroll.lock`: the files carry every bank account and IC number. Responses are `Cache-Control: no-store`.
+- **The bank file and the statutory listings close the month** (`PayrollRun.MarkExported`, so reopen is refused); the **summary does not**. The page asks once
+  before the first file that closes the month. `allowedActions` carries `export` (locked run and the caller holds the key); the page never works it out.
+- **Everything is read from the frozen run**, never recalculated. The bank file lists people with net pay above zero **and** an account on their latest salary row
+  on or before the month's last day; people without one are counted in the `X-Rows-Omitted` header and the page says so. Statutory listings are **generic
+  lists of what the run took**, not the official EPF / SOCSO / EIS / e-PCB upload layouts, and show gross pay "for reference" because the contribution wage base is
+  not stored on the line.
+- **One `CsvWriter` writes every cell.** `Text` prefixes `'` to anything starting with `=`, `+`, `-`, `@`, tab or CR, and quotes cells with a comma, quote or line break;
+  `Money` writes `0.00` (invariant culture) and is never given the prefix. A new export must build its cells with these two and nothing else.
+- **A bank's own layout** is a new `IBankFileFormat` and one line in `BankFileFormats` (PRD question 3); the generic CSV is the default.
+- **Audit:** entity `PayrollRun`, action `Exported <kind>`, changes `YYYY-MM`. Never an amount, an account number or an IC number.
+- **Frontend:** `PayrollRunStore.exportFile(kind)` saves through `FileSaverService`, reads the run again (the server stops offering reopen) and warns when the bank file left
+  people out. `blobErrorAsJson` (`utils/blob-http.ts`) turns a JSON error that arrives as a Blob back into a normal error; `PayslipService` uses it too.
+
 ## Company policy (Phase 7m)
 
 HR rules that differ between companies are **settings, not constants**. One installation serves one company;
@@ -1198,14 +1216,14 @@ Set-Location backend
 dotnet test
 ```
 
-### Baseline — as of 2026-12-04, after 8d (0 gaps, all green)
+### Baseline — as of 2026-12-04, after 8e (0 gaps, all green)
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
-| shared-lib (services + stores + guards + auth) | 40 | 379 | ✅ |
-| web components | 23 | 653 | ✅ |
-| backend Application.Tests | — | 991 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 90 | ✅ |
+| shared-lib (services + stores + guards + auth) | 40 | 386 | ✅ |
+| web components | 23 | 657 | ✅ |
+| backend Application.Tests | — | 1023 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 91 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
 | E2E (Playwright) | 18 | 84 | ✅ |
 
@@ -1316,12 +1334,12 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 **Test commands:**
 ```powershell
 # Frontend (from repo root)
-npx ng test shared-lib --no-watch   # 379 tests
-npx ng test web        --no-watch   # 653 tests
+npx ng test shared-lib --no-watch   # 386 tests
+npx ng test web        --no-watch   # 657 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1099 tests (991 Application + 90 Integration + 18 Infrastructure)
+dotnet test                          # 1132 tests (1023 Application + 91 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

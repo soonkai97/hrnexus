@@ -138,6 +138,27 @@
       }
     </div>
 
+    @if (can('export')) {
+      <section class="exports" aria-labelledby="exports-title">
+        <h2 id="exports-title" class="exports-title">Files for the bank and the authorities</h2>
+        <ul class="exports-list">
+          @for (e of exports; track e.kind) {
+            <li>
+              <p-button
+                [label]="e.label"
+                icon="pi pi-download"
+                severity="secondary"
+                [outlined]="true"
+                [disabled]="busy()"
+                (onClick)="takeFile(e)"
+              />
+              <span class="hint">{{ e.hint }}</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
     <div class="nc-view-bar"><nc-view-toggle viewKey="payroll-run-lines" /></div>
 
     @if (viewMode() === 'cards') {

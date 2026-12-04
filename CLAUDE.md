@@ -1176,16 +1176,16 @@ Set-Location backend
 dotnet test
 ```
 
-### Baseline — as of 2026-11-14 (0 gaps, all green)
+### Baseline — as of 2026-12-04 (0 gaps, all green)
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
-| shared-lib (services + stores + guards + auth) | 33 | 310 | ✅ |
-| web components | 16 | 573 | ✅ |
-| backend Application.Tests | — | 604 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 53 | ✅ |
+| shared-lib (services + stores + guards + auth) | 38 | 368 | ✅ |
+| web components | 21 | 640 | ✅ |
+| backend Application.Tests | — | 953 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 87 | ✅ |
 | backend Infrastructure.Tests | — | 10 | ✅ |
-| E2E (Playwright) | 16 | 72 | ✅ |
+| E2E (Playwright) | 17 | 81 | ✅ |
 
 **Mandate**: Before marking any feature "done", confirm the scan returns 0 gaps and all tests pass. Surface any skipped tests explicitly — do NOT mark complete with silent gaps.
 
@@ -1294,12 +1294,12 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 **Test commands:**
 ```powershell
 # Frontend (from repo root)
-npx ng test shared-lib --no-watch   # 310 tests
-npx ng test web        --no-watch   # 573 tests
+npx ng test shared-lib --no-watch   # 368 tests
+npx ng test web        --no-watch   # 640 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 667 tests (604 Application + 53 Integration + 10 Infrastructure)
+dotnet test                          # 1050 tests (953 Application + 87 Integration + 10 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

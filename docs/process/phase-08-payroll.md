@@ -88,7 +88,7 @@ This phase is too large for one pass (Rule 13). It is delivered as **six sub-pha
 
 ### 8f: Fold in locks and cash advances, close out (about 0.5 day)
 
-- `PayrollLock` and its page/permission are replaced by the run's `locked` state; the `payroll.lock` key is retired (migration cleans grants). Cash advances stay a page but their repayments are run inputs.
+- `PayrollLock` and its page/permission are replaced by the run's `locked` state; the `payroll.lock` key is retired (migration cleans grants). _Superseded in 8f-1: the key is kept as the run's Lock permission; see the 8f detailed plan._ Cash advances stay a page but their repayments are run inputs.
 - E2E: start run, edit, submit, approve (second user), lock, staff reads the payslip, reopen refused after export.
 - CLAUDE.md payroll rules, README, ADR for the money and rate-table decisions, sign-off, multi-perspective review.
 

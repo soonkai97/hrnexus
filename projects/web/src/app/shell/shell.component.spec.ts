@@ -116,9 +116,11 @@ describe('ShellComponent', () => {
     });
 
     it('shows every management page to a person holding every permission', () => {
-      held = ['reports.view', 'staff.view', 'leave.approve', 'cashadvance.manage', 'payroll.view', 'roles.manage', 'policy.manage'];
+      held = ['reports.view', 'staff.view', 'leave.approve', 'cashadvance.manage', 'payroll.lock', 'payroll.view', 'roles.manage', 'policy.manage'];
       const c = createComponent();
       expect(paths(c)).toEqual(expect.arrayContaining(['/dashboard', '/staff', '/leave', '/cash-advances', '/payroll-rates', '/roles', '/policy']));
+      // payroll.lock now only locks a run; the retired month-lock page must not come back as a menu entry.
+      expect(paths(c)).not.toContain('/payroll-locks');
     });
 
     it('shows Company Policy only to a person holding policy.manage', () => {

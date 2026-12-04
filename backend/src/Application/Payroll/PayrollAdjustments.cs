@@ -1,0 +1,104 @@
+using System.Globalization;
+using HRNexus.Application.Common.Interfaces;
+using HRNexus.Domain.Constants;
+using HRNexus.Domain.Entities;
+using HRNexus.Domain.Payroll;
+using HRNexus.Domain.Policy;
+using Microsoft.EntityFrameworkCore;
+
+namespace HRNexus.Application.Payroll;
+
+/// <summary>
+/// Finds the corrections a new run should offer: where the leave module now disagrees with what an earlier, locked run
+/// deducted. A locked run is never touched; the difference is offered to the preparer in the next draft.
+///
+/// For each person and each leave in a locked month, the days now unpaid are compared with the days that run deducted
+/// plus every difference already decided (kept or dismissed) for that leave, so a difference is offered once. A refund is
+/// valued with what the run really deducted per day; a recovery with what a day of that month costs now (the salary in force
+/// that day, and the divisor the run used, so a change of company policy alone never invents money).
+/// </summary>
+public static class PayrollAdjustments
+{
+    /// <summary>Differences smaller than this are rounding of fractional days, not a change.</summary>
+    private const decimal Tolerance = 0.0001m;
+
+    public static string Describe(bool isRefund, decimal days, int year, int month)
+    {
+        var d = Math.Abs(days);
+        return $"Adjustment ({(isRefund ? "refund" : "recovery")} of {d.ToString("0.####", CultureInfo.InvariantCulture)} {(d == 1m ? "day" : "days")}, " +
+               $"{new DateTime(year, month, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)})";
+    }
+
+    // payablePeople: the people the run being prepared pays (in it and not left out). A correction needs a pay line to land on, so nobody else is offered one.
+    public static async Task<IReadOnlyList<PayrollAdjustmentProposal>> DueAsync(IAppDbContext db, int year, int month,
+        IReadOnlySet<Guid> payablePeople, CancellationToken ct)
+    {
+        var target = year * 12 + month;
+        var sources = await db.PayrollRuns.AsNoTracking()
+            .Include(r => r.Lines).ThenInclude(l => l.UnpaidDays)
+            .Where(r => r.State == PayrollRunState.Locked
+                     && r.Year * 12 + r.Month < target
+                     && r.Year * 12 + r.Month >= target - AppConstants.Payroll.AdjustmentLookbackMonths)
+            .OrderBy(r => r.Year).ThenBy(r => r.Month)
+            .ToListAsync(ct);
+        if (sources.Count == 0) return [];
+
+        var sourceIds = sources.Select(s => s.Id).ToList();
+        var decided = await db.PayrollRuns.AsNoTracking().SelectMany(r => r.Adjustments)
+            .Where(a => sourceIds.Contains(a.SourceRunId) && a.Status != PayrollAdjustmentStatus.Proposed)
+            .ToListAsync(ct);
+
+        var due = new List<PayrollAdjustmentProposal>();
+        foreach (var source in sources)
+        {
+            var loaded = await PayrollRunInputs.LoadAsync(db, source.Year, source.Month, ct);
+            // The month is compared under the settings it was paid with, so a later change of the divisor, the working week or the
+            // day length cannot turn into corrections. (A change to which leave types cost pay is not pinned: the preparer decides.)
+            var paidSchedule = new WorkSchedule(source.WorkingDaysMask != 0 ? source.WorkingDaysMask : loaded.Month.Company.DaysMask, source.HoursPerWorkingDay);
+            var context = loaded.Month with { Divisor = source.Divisor, Company = paidSchedule };
+            var people = loaded.People.ToDictionary(p => p.EmployeeId);
+
+            foreach (var line in source.Lines.Where(l => !l.Excluded && payablePeople.Contains(l.EmployeeId)))
+            {
+                if (!people.TryGetValue(line.EmployeeId, out var person)) continue;
+                var built = PayrollInputBuilder.Build(person with { Pcb = null, Adjustments = null }, context);
+                var now = built.UnpaidDays.GroupBy(d => d.LeaveId).ToDictionary(g => g.Key,
+                    g => (Days: g.Sum(d => d.Days), Cost: g.Sum(d => PayrollRunCalculator.RawCost(d, built.Input))));
+                var paid = line.UnpaidDays.GroupBy(d => d.LeaveId ?? Guid.Empty).ToDictionary(g => g.Key,
+                    g => (Days: g.Sum(d => d.Days), Amount: g.Sum(d => d.DeductionAmount)));
+                var already = decided.Where(a => a.SourceRunId == source.Id && a.EmployeeId == line.EmployeeId).ToList();
+
+                foreach (var leaveId in now.Keys.Union(paid.Keys).Union(already.Select(a => a.LeaveId)))
+                {
+                    var n = now.GetValueOrDefault(leaveId);
+                    var p = paid.GetValueOrDefault(leaveId);
+                    var settled = already.Where(a => a.LeaveId == leaveId).ToList();
+                    // "Charged" is what really changed the person's pay (the run's deduction plus kept corrections); "answered" adds the
+                    // differences someone dismissed. Nothing is offered when the leave now agrees with what was answered; otherwise the offer
+                    // is measured from what was charged, so a dismissed refund never lets a day be charged twice.
+                    var charged = p.Days + settled.Sum(a => a.ChargedDays);
+                    var answered = p.Days + settled.Sum(a => a.AnsweredDays);
+                    if (Math.Abs(n.Days - answered) < Tolerance) continue;
+                    var diff = n.Days - charged;
+                    if (Math.Abs(diff) < Tolerance) continue;
+
+                    var unit = diff > 0m
+                        ? (n.Days > 0m ? n.Cost / n.Days : 0m)
+                        : (p.Days > 0m ? p.Amount / p.Days : RecoveredPerDay(settled));
+                    var amount = MoneyRounding.Round(Math.Abs(diff) * unit, RoundingRule.NearestCent);
+                    if (amount <= 0m) continue;
+                    due.Add(new PayrollAdjustmentProposal(source.Id, source.Year, source.Month, line.EmployeeId, leaveId, diff, amount));
+                }
+            }
+        }
+        return due;
+    }
+
+    /// <summary>What a day was worth when an earlier recovery took it back (used to value a refund of a day that was only ever recovered).</summary>
+    private static decimal RecoveredPerDay(IReadOnlyList<PayrollAdjustment> settled)
+    {
+        var kept = settled.Where(a => a.Status == PayrollAdjustmentStatus.Kept && a.Days > 0m).ToList();
+        var days = kept.Sum(a => a.ChargedDays);
+        return days > 0m ? kept.Sum(a => a.AppliedAmount ?? a.Amount) / days : 0m;
+    }
+}

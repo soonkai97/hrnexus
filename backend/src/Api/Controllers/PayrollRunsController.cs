@@ -85,6 +85,16 @@ public class PayrollRunsController(IMediator mediator, ICurrentUserService curre
     public async Task<IActionResult> UpdateLine(Guid id, Guid employeeId, [FromBody] UpdateLineBody body, CancellationToken ct) =>
         Ok(new { version = await mediator.Send(new UpdatePayrollRunLineCommand(id, employeeId, body.Pcb, body.Excluded, body.ExcludedReason, body.ExpectedVersion, Actor()), ct) });
 
+    [HttpPost("{id:guid}/adjustments/{adjustmentId:guid}/keep")]
+    [Authorize(Policy = Manage)]
+    public async Task<IActionResult> KeepAdjustment(Guid id, Guid adjustmentId, [FromBody] VersionBody body, CancellationToken ct) =>
+        Ok(new { version = await mediator.Send(new DecidePayrollAdjustmentCommand(id, adjustmentId, true, body.ExpectedVersion, Actor()), ct) });
+
+    [HttpPost("{id:guid}/adjustments/{adjustmentId:guid}/dismiss")]
+    [Authorize(Policy = Manage)]
+    public async Task<IActionResult> DismissAdjustment(Guid id, Guid adjustmentId, [FromBody] VersionBody body, CancellationToken ct) =>
+        Ok(new { version = await mediator.Send(new DecidePayrollAdjustmentCommand(id, adjustmentId, false, body.ExpectedVersion, Actor()), ct) });
+
     [HttpPost("{id:guid}/submit")]
     [Authorize(Policy = Manage)]
     public async Task<IActionResult> Submit(Guid id, [FromBody] VersionBody body, CancellationToken ct) =>

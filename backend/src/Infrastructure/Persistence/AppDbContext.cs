@@ -75,6 +75,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserSe
         mb.ApplyConfiguration(new CashAdvanceConfiguration());
         mb.ApplyConfiguration(new PayrollRunConfiguration());
         mb.ApplyConfiguration(new PayrollRunActorConfiguration());
+        mb.ApplyConfiguration(new PayrollAdjustmentConfiguration(encryptor));
         mb.ApplyConfiguration(new PayrollRunLineConfiguration(encryptor));
         mb.ApplyConfiguration(new PayrollRunLineItemConfiguration(encryptor));
         mb.ApplyConfiguration(new PayrollRunUnpaidDayConfiguration(encryptor));

@@ -23,7 +23,9 @@ public static class PayrollRunAction
 }
 
 /// <summary>What is needed to reproduce a run's figures months later (copied from the calculator and the company policy when the run starts).</summary>
-public sealed record PayrollRunBasis(string CalculatorVersion, decimal Divisor, decimal HoursPerWorkingDay, decimal DeductionCapRate, int PolicyVersion);
+// WorkingDaysMask: the company's working week (bit mask of ISO weekdays) when the run was made, so a later correction counts days by the week
+// that month was paid under. 0 = not recorded.
+public sealed record PayrollRunBasis(string CalculatorVersion, decimal Divisor, decimal HoursPerWorkingDay, decimal DeductionCapRate, int PolicyVersion, int WorkingDaysMask = 0);
 
 /// <summary>One unpaid-leave day a line used and what was deducted for it (so a later correction can be compared with what was really paid).</summary>
 public sealed record PayrollRunUnpaidDayInput(DateOnly Date, decimal Days, Guid? LeaveId, decimal DeductionAmount);
@@ -50,6 +52,7 @@ public class PayrollRun
 {
     private readonly List<PayrollRunLine>  _lines  = [];
     private readonly List<PayrollRunActor> _actors = [];
+    private readonly List<PayrollAdjustment> _adjustments = [];
 
     public Guid     Id                 { get; private set; }
     public int      Year               { get; private set; }
@@ -64,12 +67,16 @@ public class PayrollRun
     public decimal  HoursPerWorkingDay { get; private set; }
     public decimal  DeductionCapRate   { get; private set; }
     public int      PolicyVersion      { get; private set; }
+    /// <summary>The working week the figures were calculated under (0 for a run made before it was recorded).</summary>
+    public int      WorkingDaysMask    { get; private set; }
     /// <summary>Set when payslips or a bank file were produced (Phase 8e); a run that was exported cannot be reopened.</summary>
     public DateTime? ExportedAt        { get; private set; }
     public DateTime CreatedAt          { get; private set; }
 
     public IReadOnlyList<PayrollRunLine>  Lines  => _lines;
     public IReadOnlyList<PayrollRunActor> Actors => _actors;
+    /// <summary>Corrections to earlier locked months offered in this run (see <see cref="PayrollAdjustment"/>).</summary>
+    public IReadOnlyList<PayrollAdjustment> Adjustments => _adjustments;
 
     private PayrollRun() { }
 
@@ -88,6 +95,7 @@ public class PayrollRun
             HoursPerWorkingDay = basis.HoursPerWorkingDay,
             DeductionCapRate   = basis.DeductionCapRate,
             PolicyVersion      = basis.PolicyVersion,
+            WorkingDaysMask    = basis.WorkingDaysMask,
             CreatedAt          = now,
         };
         run.Record(PayrollRunAction.Started, startedBy, now);
@@ -123,7 +131,11 @@ public class PayrollRun
     {
         EnsureState(PayrollRunState.Draft, "Only a draft run can be changed.");
         var line = LineFor(employeeId);
+        var leftOut = excluded && !line.Excluded;
         line.SetInputs(pcb, excluded, excludedReason);
+        // Someone who is not paid by this run cannot be paid a correction by it: whatever was offered or decided for them goes
+        // with it, so the difference is offered again in a run that does pay them (a kept correction must never read as settled).
+        if (leftOut) _adjustments.RemoveAll(a => a.EmployeeId == employeeId);
         RecordEdit(editedBy, now);
         Version++;
     }
@@ -137,16 +149,57 @@ public class PayrollRun
         Version++;
     }
 
+    /// <summary>
+    /// Replaces the corrections still waiting for a decision with the ones the leave module says are due now. Kept and
+    /// dismissed ones are the record of what was decided and stay; an unchanged proposal keeps its row.
+    /// </summary>
+    public void ReplaceProposals(IReadOnlyList<PayrollAdjustmentProposal> due, Guid by, DateTime now)
+    {
+        EnsureState(PayrollRunState.Draft, "Only a draft run can be changed.");
+        var open = _adjustments.Where(a => a.Status == PayrollAdjustmentStatus.Proposed).ToList();
+        var toAdd = due.ToList();
+        var toRemove = new List<PayrollAdjustment>();
+        foreach (var a in open)
+        {
+            var same = toAdd.FindIndex(p => p.SourceRunId == a.SourceRunId && p.EmployeeId == a.EmployeeId && p.LeaveId == a.LeaveId
+                                         && p.Days == a.Days && p.Amount == a.Amount);
+            if (same >= 0) toAdd.RemoveAt(same);
+            else toRemove.Add(a);
+        }
+        if (toAdd.Count == 0 && toRemove.Count == 0) return;
+        foreach (var a in toRemove) _adjustments.Remove(a);
+        foreach (var p in toAdd) _adjustments.Add(PayrollAdjustment.Create(Id, p));
+        RecordEdit(by, now);
+        Version++;
+    }
+
+    /// <summary>Keeps (it becomes a line on the person's pay) or dismisses a correction. It can be changed again while the run is a draft.</summary>
+    public PayrollAdjustment DecideAdjustment(Guid adjustmentId, bool keep, Guid by, DateTime now)
+    {
+        EnsureState(PayrollRunState.Draft, "Only a draft run can be changed.");
+        var a = _adjustments.FirstOrDefault(x => x.Id == adjustmentId)
+            ?? throw new KeyNotFoundException("That adjustment is not in this payroll run.");
+        a.Decide(keep, by, now);
+        RecordEdit(by, now);
+        Version++;
+        return a;
+    }
+
+    /// <summary>The corrections kept for one person: the ones that become lines on their pay.</summary>
+    public IReadOnlyList<PayrollAdjustment> KeptAdjustmentsFor(Guid employeeId) =>
+        _adjustments.Where(a => a.EmployeeId == employeeId && a.Status == PayrollAdjustmentStatus.Kept).ToList();
+
     /// <summary>Records the settings the figures were last calculated with (the company policy can change while a run is a draft).</summary>
     public void UpdateBasis(PayrollRunBasis basis)
     {
         EnsureState(PayrollRunState.Draft, "Only a draft run can be changed.");
-        if (basis == new PayrollRunBasis(CalculatorVersion, Divisor, HoursPerWorkingDay, DeductionCapRate, PolicyVersion)) return;
+        if (basis == new PayrollRunBasis(CalculatorVersion, Divisor, HoursPerWorkingDay, DeductionCapRate, PolicyVersion, WorkingDaysMask)) return;
         CalculatorVersion  = basis.CalculatorVersion;
         Divisor            = basis.Divisor;
         HoursPerWorkingDay = basis.HoursPerWorkingDay;
         DeductionCapRate   = basis.DeductionCapRate;
         PolicyVersion      = basis.PolicyVersion;
+        WorkingDaysMask    = basis.WorkingDaysMask;
         Version++;
     }
 
@@ -174,6 +227,8 @@ public class PayrollRun
             throw new InvalidOperationException("A person in the run has a blocking warning; fix it before submitting.");
         if (included.Any(l => l.Net < 0m))
             throw new InvalidOperationException("A person in the run has negative net pay; fix it before submitting.");
+        if (_adjustments.Any(a => a.Status == PayrollAdjustmentStatus.Proposed))
+            throw new InvalidOperationException("An adjustment for an earlier month is waiting for a decision; keep or dismiss it before submitting (recalculate the run if the page does not show it).");
         State = PayrollRunState.Submitted;
         Record(PayrollRunAction.Submitted, by, now);
         Version++;
@@ -222,6 +277,10 @@ public class PayrollRun
     public void Lock(Guid by, DateTime now)
     {
         EnsureState(PayrollRunState.Approved, "Only an approved run can be locked.");
+        // What each kept recovery really took: the 50% cap can take less than was offered, and only that part is settled.
+        foreach (var a in _adjustments.Where(a => a.Status == PayrollAdjustmentStatus.Kept && !a.IsRefund))
+            a.RecordApplied(_lines.Where(l => l.EmployeeId == a.EmployeeId && !l.Excluded)
+                .SelectMany(l => l.Items).Where(i => i.SourceId == a.Id).Sum(i => i.Amount));
         State = PayrollRunState.Locked;
         Record(PayrollRunAction.Locked, by, now);
         Version++;
@@ -248,6 +307,7 @@ public class PayrollRun
     private void BackToDraft(string action, Guid by, DateTime now, string? reason)
     {
         foreach (var l in _lines) l.ClearSignOff();
+        foreach (var a in _adjustments) a.ClearApplied();
         State = PayrollRunState.Draft;
         Cycle++;
         Record(action, by, now, reason);

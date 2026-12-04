@@ -45,6 +45,7 @@ public class StartPayrollRunCommandHandler(IAppDbContext db, IAuditService audit
                 run.AddLine(PayrollRunLine.Create(person.EmployeeId, person.StaffId, person.Name), req.By.Id, now);
                 run.ApplyResult(person.EmployeeId, PayrollRunCalculator.Calculate(person, loaded.Month), req.By.Id, now);
             }
+            run.ReplaceProposals(await PayrollAdjustments.DueAsync(db, req.Year, req.Month, loaded.People.Select(p => p.EmployeeId).ToHashSet(), c), req.By.Id, now);
             db.PayrollRuns.Add(run);
             // A concurrent start of the same month conflicts under Serializable and is retried by the strategy, which
             // then finds the run above; any other database error is not disguised as "already exists".
@@ -74,14 +75,17 @@ public class UpdatePayrollRunLineCommandHandler(IAppDbContext db, IAuditService 
             var run = await PayrollRunWork.LoadAsync(db, req.RunId, c);
             PayrollRunWork.EnsureVersion(run, req.ExpectedVersion);
 
+            var leftOutChanged = run.LineFor(req.EmployeeId).Excluded != req.Excluded;
             run.SetLineInputs(req.EmployeeId, req.Pcb, req.Excluded, req.ExcludedReason, req.By.Id, now);
             var line = run.LineFor(req.EmployeeId);
+            // Leaving someone out (or putting them back) changes who is offered a correction.
+            if (leftOutChanged) await PayrollRunWork.OfferAdjustmentsAsync(db, run, req.By, now, c);
             if (!req.Excluded)
             {
                 var loaded = await PayrollRunInputs.LoadAsync(db, run.Year, run.Month, c);
                 var person = loaded.People.FirstOrDefault(p => p.EmployeeId == req.EmployeeId)
                     ?? throw new InvalidOperationException($"{line.StaffId} can no longer be calculated (no salary or employment this month). Leave them out of the run first.");
-                run.ApplyResult(req.EmployeeId, PayrollRunCalculator.Calculate(person with { Pcb = req.Pcb }, loaded.Month), req.By.Id, now);
+                run.ApplyResult(req.EmployeeId, PayrollRunCalculator.Calculate(PayrollRunWork.WithRunInputs(person, run, line), loaded.Month), req.By.Id, now);
             }
 
             await db.SaveChangesAsync(c);
@@ -125,5 +129,39 @@ public class DeletePayrollRunCommandHandler(IAppDbContext db, IAuditService audi
             await db.SaveChangesAsync(c);
             await PayrollRunWork.AuditAsync(audit, run, "Deleted", req.By, c);
             return 0;
+        }, ct);
+}
+
+/// <summary>
+/// Keeps or dismisses a correction offered for an earlier month. Keeping it puts a line on that person's pay (so the
+/// person is calculated again); dismissing records that nothing is owed. Either way it is not offered again. Returns the run's new version.
+/// </summary>
+public record DecidePayrollAdjustmentCommand(Guid RunId, Guid AdjustmentId, bool Keep, long ExpectedVersion, PayrollActor By) : IRequest<long>;
+
+public class DecidePayrollAdjustmentCommandHandler(IAppDbContext db, IAuditService audit, IDateTimeProvider clock)
+    : IRequestHandler<DecidePayrollAdjustmentCommand, long>
+{
+    public async Task<long> Handle(DecidePayrollAdjustmentCommand req, CancellationToken ct) =>
+        await PayrollRunWork.InTransactionAsync(db, async c =>
+        {
+            await PayrollRunWork.RequirePreparerAsync(db, req.By, c);
+            var now = clock.UtcNow;
+            var run = await PayrollRunWork.LoadAsync(db, req.RunId, c);
+            PayrollRunWork.EnsureVersion(run, req.ExpectedVersion);
+
+            var adjustment = run.DecideAdjustment(req.AdjustmentId, req.Keep, req.By.Id, now);
+            var line = run.LineFor(adjustment.EmployeeId);
+            if (!line.Excluded)
+            {
+                var loaded = await PayrollRunInputs.LoadAsync(db, run.Year, run.Month, c);
+                var person = loaded.People.FirstOrDefault(p => p.EmployeeId == line.EmployeeId)
+                    ?? throw new InvalidOperationException($"{line.StaffId} can no longer be calculated (no salary or employment this month). Leave them out of the run first.");
+                run.ApplyResult(line.EmployeeId, PayrollRunCalculator.Calculate(PayrollRunWork.WithRunInputs(person, run, line), loaded.Month), req.By.Id, now);
+            }
+
+            await db.SaveChangesAsync(c);
+            // Says THAT it was decided and for whom, never the amount.
+            await PayrollRunWork.AuditAsync(audit, run, req.Keep ? "AdjustmentKept" : "AdjustmentDismissed", req.By, c, $" {line.StaffId}");
+            return run.Version;
         }, ct);
 }

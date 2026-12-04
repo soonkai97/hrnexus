@@ -39,7 +39,7 @@ public static class PayrollRunCalculator
     }
 
     /// <summary>What the day costs before rounding and capping; zero when the person was not employed or had no salary that day.</summary>
-    private static decimal RawCost(UnpaidDayDraft day, PayrollInput input)
+    internal static decimal RawCost(UnpaidDayDraft day, PayrollInput input)
     {
         if (day.Date < (input.EmploymentStart ?? DateOnly.MinValue) || day.Date > (input.EmploymentEnd ?? DateOnly.MaxValue)) return 0m;
         var segment = input.Segments.FirstOrDefault(s => s.From <= day.Date && day.Date <= s.To);

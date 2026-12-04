@@ -1,0 +1,437 @@
+using HRNexus.Application.Common;
+using HRNexus.Application.Payroll.Commands.Run;
+using HRNexus.Application.Payroll.Queries;
+using HRNexus.Application.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using E = HRNexus.Domain.Entities;
+
+namespace HRNexus.Application.Tests;
+
+/// <summary>
+/// Corrections to a month that is already locked (leave approved or withdrawn after the pay was settled).
+///
+/// WHY these tests matter: a locked run is the record of what was paid, so a late change must never touch it. The
+/// difference is offered to the preparer as an adjustment in the next run; the preparer decides, the decision is
+/// remembered so nobody is refunded or charged twice, and a correction is valued with what was really deducted.
+/// </summary>
+public class PayrollAdjustmentTests
+{
+    // 3000 / 26 = 115.38 per unpaid day (the company default divisor).
+    private const decimal Day = 115.38m;
+
+    private sealed class Ctx
+    {
+        public required PayrollRunKit Kit { get; init; }
+        public required E.Staff Prep { get; init; }
+        public required E.Staff Hohr { get; init; }
+        public required E.Staff Alice { get; init; }
+        public PayrollActor P => PayrollRunKit.Act(Prep);
+        public PayrollActor H => PayrollRunKit.Act(Hohr);
+        public long Version(Guid runId) => Kit.Db.PayrollRuns.AsNoTracking().Single(r => r.Id == runId).Version;
+    }
+
+    private static async Task<Ctx> CompanyAsync()
+    {
+        var k = new PayrollRunKit();
+        await k.SeedAndVerifyRatesAsync(true);
+        var prep = await k.PreparerAsync();
+        var hohr = await k.HeadOfHrAsync();
+        var alice = await k.PersonAsync("ALICE", 3000m);
+        return new Ctx { Kit = k, Prep = prep, Hohr = hohr, Alice = alice };
+    }
+
+    private static Task<Guid> Start(Ctx c, int year, int month) =>
+        new StartPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(new StartPayrollRunCommand(year, month, c.P), CancellationToken.None);
+
+    /// <summary>Submits, signs off, approves and locks a run, the way the people would.</summary>
+    private static async Task LockAsync(Ctx c, Guid runId)
+    {
+        var k = c.Kit;
+        await new SubmitPayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new SubmitPayrollRunCommand(runId, c.Version(runId), c.P), CancellationToken.None);
+        await new SignOffAllPayrollLinesCommandHandler(k.Db, k.Audit, k.Clock).Handle(new SignOffAllPayrollLinesCommand(runId, c.Version(runId), c.H), CancellationToken.None);
+        await new ApprovePayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new ApprovePayrollRunCommand(runId, c.Version(runId), c.H), CancellationToken.None);
+        await new LockPayrollRunCommandHandler(k.Db, k.Audit, k.Clock).Handle(new LockPayrollRunCommand(runId, c.Version(runId), c.H), CancellationToken.None);
+    }
+
+    private static async Task<E.LeaveRequest> UnpaidLeaveAsync(Ctx c, DateTime day, string status = "approved", E.Staff? who = null)
+    {
+        var leave = E.LeaveRequest.Create((who ?? c.Alice).Id, "unpaid", day, day, null, null, 8m, null);
+        leave.Update("unpaid", day, day, null, null, 8m, null, status);
+        c.Kit.Db.LeaveRequests.Add(leave);
+        await c.Kit.Db.SaveChangesAsync();
+        return leave;
+    }
+
+    /// <summary>October is locked (with or without a day of unpaid leave already in it) and the next run is the draft for November.</summary>
+    private static async Task<(Ctx C, Guid October, E.LeaveRequest? Leave)> LockedOctoberAsync(bool leaveBeforeLock)
+    {
+        var c = await CompanyAsync();
+        E.LeaveRequest? leave = null;
+        if (leaveBeforeLock) leave = await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var october = await Start(c, 2026, 10);
+        await LockAsync(c, october);
+        return (c, october, leave);
+    }
+
+    private static async Task<PayrollRunDetailDto> DetailAsync(Ctx c, Guid runId) =>
+        await new GetPayrollRunQueryHandler(c.Kit.Db).Handle(new GetPayrollRunQuery(runId, c.Prep.Id), CancellationToken.None);
+
+    private static async Task<List<PayrollAdjustmentDto>> AdjustmentsAsync(Ctx c, Guid runId) =>
+        [.. (await DetailAsync(c, runId)).Adjustments];
+
+    private static Task<long> Decide(Ctx c, Guid runId, Guid adjustmentId, bool keep, PayrollActor? by = null, long? version = null) =>
+        new DecidePayrollAdjustmentCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock)
+            .Handle(new DecidePayrollAdjustmentCommand(runId, adjustmentId, keep, version ?? c.Version(runId), by ?? c.P), CancellationToken.None);
+
+    private static Task<long> Recalculate(Ctx c, Guid runId) =>
+        new RecalculatePayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(new RecalculatePayrollRunCommand(runId, c.Version(runId), c.P), CancellationToken.None);
+
+    private static async Task<E.PayrollRunLine> LineAsync(Ctx c, Guid runId)
+    {
+        var run = await c.Kit.Db.PayrollRuns.AsNoTracking().Include(r => r.Lines).SingleAsync(r => r.Id == runId);
+        await c.Kit.Db.PayrollRuns.AsNoTracking().Where(r => r.Id == runId).SelectMany(r => r.Lines).Include(l => l.Items).LoadAsync();
+        return run.LineFor(c.Alice.Id);
+    }
+
+    // ── what is proposed ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Leave_approved_after_the_lock_is_offered_as_a_recovery_and_the_locked_run_is_untouched()
+    {
+        var (c, october, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        var grossBefore = (await LineAsync(c, october)).Gross;
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+
+        var november = await Start(c, 2026, 11);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+        Assert.Equal("recovery", a.Kind);
+        Assert.Equal(1m, a.Days);
+        Assert.Equal(Day, a.Amount);
+        Assert.Equal((2026, 10), (a.SourceYear, a.SourceMonth));
+        Assert.Equal("proposed", a.Status);
+        Assert.Equal("ALICE", a.StaffId);
+        Assert.Equal(grossBefore, (await LineAsync(c, october)).Gross);
+    }
+
+    [Fact]
+    public async Task Leave_withdrawn_after_the_lock_is_offered_as_a_refund_of_what_was_really_deducted()
+    {
+        var (c, _, leave) = await LockedOctoberAsync(leaveBeforeLock: true);
+        var tracked = await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leave!.Id);
+        tracked.Cancel();
+        await c.Kit.Db.SaveChangesAsync();
+
+        var november = await Start(c, 2026, 11);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+        Assert.Equal("refund", a.Kind);
+        Assert.Equal(1m, a.Days);
+        Assert.Equal(Day, a.Amount);
+    }
+
+    [Fact]
+    public async Task Nothing_is_offered_when_the_leave_has_not_changed()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: true);
+
+        var november = await Start(c, 2026, 11);
+
+        Assert.Empty(await AdjustmentsAsync(c, november));
+    }
+
+    [Fact]
+    public async Task Someone_left_out_of_the_locked_run_is_not_charged_for_leave_they_were_never_deducted_for()
+    {
+        var c = await CompanyAsync();
+        await c.Kit.PersonAsync("BOB", 3000m); // someone else is paid, so the run can go through
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var october = await Start(c, 2026, 10);
+        await new UpdatePayrollRunLineCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(
+            new UpdatePayrollRunLineCommand(october, c.Alice.Id, null, true, "Paid outside the system", c.Version(october), c.P), CancellationToken.None);
+        await LockAsync(c, october);
+
+        var november = await Start(c, 2026, 11);
+
+        Assert.Empty(await AdjustmentsAsync(c, november));
+    }
+
+    // ── deciding ─────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Keeping_a_recovery_takes_it_from_that_persons_pay_as_a_deduction_line()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        var netBefore = (await LineAsync(c, november)).Net;
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+
+        await Decide(c, november, a.Id, keep: true);
+
+        var line = await LineAsync(c, november);
+        var item = Assert.Single(line.Items, i => i.Description.StartsWith("Adjustment"));
+        Assert.Equal(Day, item.Amount);
+        Assert.Equal("Adjustment (recovery of 1 day, October 2026)", item.Description);
+        Assert.Equal(netBefore - Day, line.Net);
+        Assert.Equal("kept", Assert.Single(await AdjustmentsAsync(c, november)).Status);
+    }
+
+    [Fact]
+    public async Task Keeping_a_refund_adds_it_to_that_persons_pay_as_an_earning_line()
+    {
+        var (c, _, leave) = await LockedOctoberAsync(leaveBeforeLock: true);
+        (await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leave!.Id)).Cancel();
+        await c.Kit.Db.SaveChangesAsync();
+        var november = await Start(c, 2026, 11);
+        var grossBefore = (await LineAsync(c, november)).Gross;
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+
+        await Decide(c, november, a.Id, keep: true);
+
+        var line = await LineAsync(c, november);
+        var item = Assert.Single(line.Items, i => i.Description.StartsWith("Adjustment"));
+        Assert.Equal(Day, item.Amount);
+        Assert.Equal("Adjustment (refund of 1 day, October 2026)", item.Description);
+        Assert.Equal(grossBefore + Day, line.Gross);
+    }
+
+    [Fact]
+    public async Task A_dismissed_adjustment_changes_no_pay_and_is_not_offered_again()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        var netBefore = (await LineAsync(c, november)).Net;
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+
+        await Decide(c, november, a.Id, keep: false);
+        await Recalculate(c, november);
+
+        var after = Assert.Single(await AdjustmentsAsync(c, november));
+        Assert.Equal("dismissed", after.Status);
+        Assert.Equal(netBefore, (await LineAsync(c, november)).Net);
+    }
+
+    [Fact]
+    public async Task A_kept_adjustment_that_was_paid_is_not_offered_again_in_a_later_run()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: true);
+        await LockAsync(c, november);
+
+        var december = await Start(c, 2026, 12);
+
+        Assert.Empty(await AdjustmentsAsync(c, december));
+    }
+
+    [Fact]
+    public async Task A_decision_can_be_changed_while_the_run_is_a_draft()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        var netBefore = (await LineAsync(c, november)).Net;
+        var id = Assert.Single(await AdjustmentsAsync(c, november)).Id;
+
+        await Decide(c, november, id, keep: true);
+        await Decide(c, november, id, keep: false);
+
+        Assert.Equal(netBefore, (await LineAsync(c, november)).Net);
+        Assert.DoesNotContain((await LineAsync(c, november)).Items, i => i.Description.StartsWith("Adjustment"));
+    }
+
+    [Fact]
+    public async Task A_run_cannot_be_submitted_while_an_adjustment_waits_for_a_decision()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new SubmitPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(new SubmitPayrollRunCommand(november, c.Version(november), c.P), CancellationToken.None));
+
+        Assert.Contains("adjustment", ex.Message, StringComparison.OrdinalIgnoreCase);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: false);
+        await new SubmitPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(new SubmitPayrollRunCommand(november, c.Version(november), c.P), CancellationToken.None);
+    }
+
+    // ── recalculation and deletion ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task Recalculating_offers_a_late_change_made_after_the_draft_started_and_drops_one_that_no_longer_applies()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        var november = await Start(c, 2026, 11);
+        Assert.Empty(await AdjustmentsAsync(c, november));
+
+        var leave = await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        await Recalculate(c, november);
+        Assert.Single(await AdjustmentsAsync(c, november));
+
+        (await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leave.Id)).Cancel();
+        await c.Kit.Db.SaveChangesAsync();
+        await Recalculate(c, november);
+        Assert.Empty(await AdjustmentsAsync(c, november));
+    }
+
+    [Fact]
+    public async Task Deleting_the_draft_takes_its_adjustments_with_it_so_the_next_draft_offers_them_again()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: true);
+
+        await new DeletePayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit).Handle(new DeletePayrollRunCommand(november, c.P), CancellationToken.None);
+        var again = await Start(c, 2026, 11);
+
+        Assert.Equal("proposed", Assert.Single(await AdjustmentsAsync(c, again)).Status);
+    }
+
+    // ── the ledger must only count money that really moved ──────────────────────
+
+    [Fact]
+    public async Task A_kept_adjustment_for_someone_then_left_out_goes_away_so_the_difference_is_offered_again_next_run()
+    {
+        var c = await CompanyAsync();
+        await c.Kit.PersonAsync("BOB", 3000m);
+        var leave = await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var october = await Start(c, 2026, 10);
+        await LockAsync(c, october);
+        (await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leave.Id)).Cancel();
+        await c.Kit.Db.SaveChangesAsync();
+        var november = await Start(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: true);
+
+        await new UpdatePayrollRunLineCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(
+            new UpdatePayrollRunLineCommand(november, c.Alice.Id, null, true, "Paid outside the system", c.Version(november), c.P), CancellationToken.None);
+
+        Assert.Empty(await AdjustmentsAsync(c, november));
+        await LockAsync(c, november);
+        var december = await Start(c, 2026, 12);
+        Assert.Equal("refund", Assert.Single(await AdjustmentsAsync(c, december)).Kind);
+    }
+
+    [Fact]
+    public async Task A_recovery_the_deduction_cap_only_partly_took_offers_the_rest_next_run()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        // 1450 owed is taken first, and half of 3000 is the most that may be deducted, so only 50 is left for the recovery.
+        var advance = E.CashAdvance.Create(c.Alice.Id, 1450m, new DateOnly(2026, 9, 2), "Rent", "admin");
+        c.Kit.Db.CashAdvances.Add(advance);
+        await c.Kit.Db.SaveChangesAsync();
+        var november = await Start(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: true);
+        await LockAsync(c, november);
+
+        var december = await Start(c, 2026, 12);
+
+        var rest = Assert.Single(await AdjustmentsAsync(c, december));
+        Assert.Equal("recovery", rest.Kind);
+        Assert.InRange(rest.Amount, 65.37m, 65.39m);   // 115.38 - the 50.00 that was taken
+    }
+
+    [Fact]
+    public async Task A_dismissed_refund_does_not_let_the_same_day_be_charged_again_if_the_leave_changes_back()
+    {
+        var (c, _, leave) = await LockedOctoberAsync(leaveBeforeLock: true);
+        var day = new DateTime(2026, 10, 7);
+        (await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leave!.Id)).Update("annual", day, day, null, null, 8m, null, "approved");
+        await c.Kit.Db.SaveChangesAsync();
+        var november = await Start(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: false);
+        await LockAsync(c, november);
+
+        // It was unpaid all along: October's deduction was right after all.
+        (await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leave!.Id)).Update("unpaid", day, day, null, null, 8m, null, "approved");
+        await c.Kit.Db.SaveChangesAsync();
+        var december = await Start(c, 2026, 12);
+
+        Assert.Empty(await AdjustmentsAsync(c, december));
+    }
+
+    [Fact]
+    public async Task A_later_change_of_working_week_does_not_invent_corrections_for_months_already_paid()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        var policy = E.CompanyPolicy.Default();
+        policy.Update([1, 2, 3, 4, 5, 6], 8m, 3, 30, "capped", 14m, 26m, "admin");
+        c.Kit.Db.CompanyPolicies.Add(policy);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 3));   // a Saturday: not a working day when October was paid
+        await c.Kit.Db.SaveChangesAsync();
+
+        var november = await Start(c, 2026, 11);
+
+        Assert.Empty(await AdjustmentsAsync(c, november));
+    }
+
+    [Fact]
+    public async Task The_run_does_not_offer_to_submit_while_an_adjustment_waits_for_a_decision()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        Assert.DoesNotContain("submit", (await DetailAsync(c, november)).AllowedActions);
+
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: false);
+
+        Assert.Contains("submit", (await DetailAsync(c, november)).AllowedActions);
+    }
+
+    // ── who and when ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Only_someone_who_prepares_payroll_can_decide_an_adjustment()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        var id = Assert.Single(await AdjustmentsAsync(c, november)).Id;
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => Decide(c, november, id, keep: true, by: c.H));
+        Assert.Equal("proposed", Assert.Single(await AdjustmentsAsync(c, november)).Status);
+    }
+
+    [Fact]
+    public async Task A_stale_version_or_an_unknown_adjustment_is_refused()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        var id = Assert.Single(await AdjustmentsAsync(c, november)).Id;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Decide(c, november, id, keep: true, version: c.Version(november) - 1));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => Decide(c, november, Guid.NewGuid(), keep: true));
+    }
+
+    [Fact]
+    public async Task An_adjustment_cannot_be_decided_once_the_run_is_submitted()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        var id = Assert.Single(await AdjustmentsAsync(c, november)).Id;
+        await Decide(c, november, id, keep: false);
+        await new SubmitPayrollRunCommandHandler(c.Kit.Db, c.Kit.Audit, c.Kit.Clock).Handle(new SubmitPayrollRunCommand(november, c.Version(november), c.P), CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Decide(c, november, id, keep: true));
+    }
+
+    [Fact]
+    public async Task The_audit_row_says_an_adjustment_was_decided_but_never_the_amount()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await UnpaidLeaveAsync(c, new DateTime(2026, 10, 7));
+        var november = await Start(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: true);
+
+        var entry = Assert.Single(c.Kit.Audit.Entries, e => e.Action == "AdjustmentKept");
+        Assert.Equal(c.Prep.Id, entry.By);
+        Assert.DoesNotContain("115", entry.Changes ?? "");
+    }
+}

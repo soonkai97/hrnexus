@@ -27,6 +27,13 @@ public record PayrollRunSummaryDto(
 public record NotInRunDto(Guid EmployeeId, string StaffId, string Name, string Reason);
 
 /// <summary>
+/// A correction to an earlier, locked month offered in this run. Kind is "refund" or "recovery"; Days and Amount are always positive;
+/// Status is "proposed" (waiting for a decision), "kept" (a line on the person's pay) or "dismissed".
+/// </summary>
+public record PayrollAdjustmentDto(Guid Id, Guid EmployeeId, string StaffId, string Name, string Kind, decimal Days, decimal Amount,
+    int SourceYear, int SourceMonth, string Status);
+
+/// <summary>
 /// One run in full. UnverifiedRates lists the rate rows the figures rest on that the accountant has not verified (approval is
 /// refused while any exist); NotInRun lists people who work this month but cannot be in the run yet, and why (only worked out for a draft).
 /// AllowedActions is what the caller may do with the run right now (see <see cref="PayrollRunActions"/>); the page draws only those buttons.
@@ -34,7 +41,8 @@ public record NotInRunDto(Guid EmployeeId, string StaffId, string Name, string R
 public record PayrollRunDetailDto(
     PayrollRunSummaryDto Summary, string CalculatorVersion, decimal Divisor, decimal HoursPerWorkingDay, decimal DeductionCapRate,
     IReadOnlyList<PayrollLineDto> Lines, IReadOnlyList<PayrollRunStepDto> Steps,
-    IReadOnlyList<string> UnverifiedRates, IReadOnlyList<NotInRunDto> NotInRun, IReadOnlyList<string> AllowedActions);
+    IReadOnlyList<string> UnverifiedRates, IReadOnlyList<NotInRunDto> NotInRun, IReadOnlyList<string> AllowedActions,
+    IReadOnlyList<PayrollAdjustmentDto> Adjustments);
 
 /// <summary>A manager's view of one run: only the lines of the people who report to them.</summary>
 public record PayrollTeamDto(Guid RunId, int Year, int Month, string State, long Version, IReadOnlyList<PayrollLineDto> Lines);
@@ -53,6 +61,9 @@ internal static class PayrollRunMapping
         l.Items.OrderBy(i => i.Order).Select(i => new PayrollItemDto(i.Type, i.Section.ToString(), i.Description, i.Amount)).ToList(),
         l.UnpaidDays.OrderBy(d => d.Date).Select(d => new PayrollUnpaidDayDto(d.Date, d.Days, d.DeductionAmount)).ToList(),
         l.SignedOffBy, l.SignedOffBy is { } by ? names.GetValueOrDefault(by) : null, l.SignedOffAt, canSignOff);
+
+    public static PayrollAdjustmentDto Adjustment(PayrollAdjustment a, PayrollRunLine line) => new(
+        a.Id, a.EmployeeId, line.StaffId, line.Name, a.IsRefund ? "refund" : "recovery", Math.Abs(a.Days), a.Amount, a.SourceYear, a.SourceMonth, a.Status);
 
     /// <summary>Display names for people who acted on a run, including people who have since been deleted.</summary>
     public static async Task<Dictionary<Guid, string>> NamesAsync(IAppDbContext db, IEnumerable<Guid> ids, CancellationToken ct)
@@ -88,7 +99,7 @@ public class GetPayrollRunQueryHandler(IAppDbContext db) : IRequestHandler<GetPa
     public async Task<PayrollRunDetailDto> Handle(GetPayrollRunQuery req, CancellationToken ct)
     {
         await PayrollAccess.RequireAsync(db, AppConstants.Permissions.PayrollView, req.By, ct);
-        var run = await db.PayrollRuns.Include(r => r.Actors).Include(r => r.Lines).FirstOrDefaultAsync(r => r.Id == req.RunId, ct)
+        var run = await db.PayrollRuns.Include(r => r.Actors).Include(r => r.Adjustments).Include(r => r.Lines).FirstOrDefaultAsync(r => r.Id == req.RunId, ct)
             ?? throw new KeyNotFoundException("Payroll run not found.");
         var lines = db.PayrollRuns.Where(r => r.Id == req.RunId).SelectMany(r => r.Lines);
         await lines.Include(l => l.Items).LoadAsync(ct);
@@ -113,7 +124,9 @@ public class GetPayrollRunQueryHandler(IAppDbContext db) : IRequestHandler<GetPa
             PayrollRunMapping.Summary(run), run.CalculatorVersion, run.Divisor, run.HoursPerWorkingDay, run.DeductionCapRate,
             run.Lines.OrderBy(l => l.StaffId).Select(l => PayrollRunMapping.Line(l, names, PayrollRunActions.CanSignOff(run, l, who, reports))).ToList(),
             run.Actors.OrderBy(a => a.At).Select(a => new PayrollRunStepDto(a.Action, a.StaffId, names.GetValueOrDefault(a.StaffId) ?? "", a.At, a.Reason)).ToList(),
-            await PayrollRunRates.UnverifiedUsedAsync(db, run, ct), notInRun, PayrollRunActions.For(run, who));
+            await PayrollRunRates.UnverifiedUsedAsync(db, run, ct), notInRun, PayrollRunActions.For(run, who),
+            run.Adjustments.OrderBy(a => a.SourceYear).ThenBy(a => a.SourceMonth).ThenBy(a => run.LineFor(a.EmployeeId).StaffId).ThenBy(a => a.Id)
+                .Select(a => PayrollRunMapping.Adjustment(a, run.LineFor(a.EmployeeId))).ToList());
     }
 }
 

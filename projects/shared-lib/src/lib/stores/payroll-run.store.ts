@@ -4,6 +4,7 @@ import { PayrollRunService } from '../services/payroll-run.service';
 import { ToastService } from '../services/toast.service';
 import { apiErrorMessage } from '../auth/error.interceptor';
 import {
+  PayrollAdjustment,
   PayrollRunAction,
   PayrollRunDetail,
   PayrollRunLine,
@@ -52,6 +53,11 @@ export class PayrollRunStore {
   readonly busy = this.#busy.asReadonly();
   readonly summary = computed(() => this.#detail()?.summary ?? null);
   readonly lines = computed(() => this.#detail()?.lines ?? []);
+  readonly adjustments = computed(() => this.#detail()?.adjustments ?? []);
+  /** Corrections for earlier months still waiting for a decision; a run cannot be submitted while any wait. */
+  readonly pendingAdjustments = computed(
+    () => this.adjustments().filter((a) => a.status === 'proposed').length,
+  );
 
   // ── a manager's view ──────────────────────────────────────────────────────────
   readonly #teamRuns = signal<PayrollTeamRun[]>([]);
@@ -155,6 +161,14 @@ export class PayrollRunStore {
     return this.act(() => this.svc.delete(this.id()), 'Draft run deleted.', {
       onDone: () => this.close(),
     });
+  }
+
+  /** Keeps a correction (it becomes a line on that person's pay) or dismisses it. */
+  decideAdjustment(a: PayrollAdjustment, keep: boolean): Observable<unknown> {
+    return this.act(
+      () => this.svc.decideAdjustment(this.id(), a.id, keep, this.version()),
+      keep ? `Kept the adjustment for ${a.name}.` : `Dismissed the adjustment for ${a.name}.`,
+    );
   }
 
   signOff(l: PayrollRunLine): Observable<unknown> {

@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PayrollRunService } from '../services/payroll-run.service';
 import { ToastService } from '../services/toast.service';
 import {
+  PayrollAdjustment,
   PayrollRunDetail,
   PayrollRunLine,
   PayrollTeam,
@@ -75,6 +76,21 @@ describe('PayrollRunStore', () => {
     unverifiedRates: [],
     notInRun: [],
     allowedActions: ['signoff-all'],
+    adjustments: [],
+    ...over,
+  });
+
+  const adjustment = (over: Partial<PayrollAdjustment> = {}): PayrollAdjustment => ({
+    id: 'a1',
+    employeeId: 'e1',
+    staffId: 'ALICE',
+    name: 'Alice',
+    kind: 'recovery',
+    days: 1,
+    amount: 115.38,
+    sourceYear: 2026,
+    sourceMonth: 10,
+    status: 'proposed',
     ...over,
   });
 
@@ -106,6 +122,7 @@ describe('PayrollRunStore', () => {
       submit: vi.fn().mockReturnValue(of({ version: 8 })),
       signOff: vi.fn().mockReturnValue(of({ version: 8 })),
       signOffAll: vi.fn().mockReturnValue(of({ signed: 2 })),
+      decideAdjustment: vi.fn().mockReturnValue(of({ version: 8 })),
       returnRun: vi.fn().mockReturnValue(of({ version: 8 })),
       approve: vi.fn().mockReturnValue(of({ version: 8 })),
       lock: vi.fn().mockReturnValue(of(void 0)),
@@ -135,6 +152,25 @@ describe('PayrollRunStore', () => {
   });
 
   // ── reading ───────────────────────────────────────────────────────────────────
+
+  it('keeping or dismissing an adjustment sends the choice with the version, says so and reads the run again', () => {
+    svc['get'].mockReturnValue(
+      of(
+        detail('r1', 7, { adjustments: [adjustment(), adjustment({ id: 'a2', status: 'kept' })] }),
+      ),
+    );
+    store.open('r1');
+    expect(store.pendingAdjustments()).toBe(1);
+
+    store.decideAdjustment(store.adjustments()[0]!, true).subscribe();
+    store.decideAdjustment(store.adjustments()[0]!, false).subscribe();
+
+    expect(svc['decideAdjustment']).toHaveBeenNthCalledWith(1, 'r1', 'a1', true, 7);
+    expect(svc['decideAdjustment']).toHaveBeenNthCalledWith(2, 'r1', 'a1', false, 7);
+    expect(toast.success).toHaveBeenCalledWith('Kept the adjustment for Alice.');
+    expect(toast.success).toHaveBeenCalledWith('Dismissed the adjustment for Alice.');
+    expect(svc['get']).toHaveBeenCalledTimes(3);
+  });
 
   it('reads the list, and says why when it cannot', () => {
     svc['list'].mockReturnValue(of([{ id: 'r1' }]));

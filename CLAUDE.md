@@ -708,6 +708,33 @@ Payroll maths is a **pure domain service**; the rates it uses are **data an acco
 
 ---
 
+### The payroll run (Phase 8c)
+
+One `PayrollRun` per month (`docs/process/phase-08-payroll.md`, "8c detailed plan"). The aggregate in `Domain/Entities/PayrollRun.cs` is the state
+machine (`draft → submitted → approved → locked`; `Return` and `Reopen` go back to draft); the commands in `Application/Payroll/Commands/Run/` run each
+step in one Serializable transaction (`PayrollRunWork.InTransactionAsync`), re-check the caller's permission, check the `ExpectedVersion` the page read
+(`PayrollRunWork.EnsureVersion`) and write an audit row that says THAT a step happened, never an amount.
+
+- **Who may do what.** Preparing needs `payroll.manage`. Each line is signed off by the person's reporting manager (`payroll.signoff`, direct reports only)
+  or the head of HR (`payroll.approve`); the head of HR approves the run. **Whoever started, edited or submitted a run, in any round, never signs or
+  approves it; nobody signs their own line or approves a run that contains their own pay.** There is no single-person exception.
+- **The server decides what the page offers.** `PayrollRunDetailDto.AllowedActions` and `PayrollLineDto.CanSignOff` come from `PayrollRunActions`; the
+  page draws only those buttons and never re-implements the rules.
+- **Frontend.** Pages never call the API: `PayrollRunStore`, `PayItemStore`, `CashAdvanceStore` (shared-lib) hold the signals and expose actions that
+  emit once on success and complete empty on refusal (the reason is already toasted). Follow this for new screens.
+- **Inputs.** `PayrollRunInputs.LoadAsync` reads everything; `PayrollInputBuilder` (pure) turns it into the calculator input; kept adjustments, one-off
+  items and the PCB are layered on with `PayrollRunWork.WithRunInputs`. The cash advance guards, lock and reopen are in `PayrollRunLockCommands.cs`.
+
+**Adjustments (8c-7).** A locked run is never changed. When a run is started or recalculated, `PayrollAdjustments.DueAsync` compares each earlier locked
+run (up to `AppConstants.Payroll.AdjustmentLookbackMonths`, 12) with what the leave module says now, per person and leave, and the draft offers the
+difference as a `PayrollAdjustment` (`proposed`). `payroll.manage` keeps it (a pay line: a refund is an earning, a recovery a deduction) or dismisses it;
+**the decision is the ledger** ("charged" = days the run deducted plus kept corrections, "answered" adds dismissed ones; nothing is offered when the leave
+agrees with what was answered), so a difference is offered once. Leaving a person out deletes their adjustments in the draft. A run cannot be submitted
+while any proposal is undecided. Refunds are valued with what the run really deducted per day; recoveries with what a day of that month costs now, using
+the divisor, working week and day length that run was made with (a change of which leave types cost pay is not pinned). Adjustment deduction lines name the adjustment as their `SourceId`, so lock must ignore
+them when it works out cash advance repayments. A refund counts toward no EPF, SOCSO or EIS (an assumption for the accountant); lock records what a recovery really took
+(`AppliedAmount`) and the rest is offered again.
+
 ## Company policy (Phase 7m)
 
 HR rules that differ between companies are **settings, not constants**. One installation serves one company;

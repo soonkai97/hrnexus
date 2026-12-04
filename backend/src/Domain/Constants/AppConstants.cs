@@ -23,7 +23,7 @@ public static class AppConstants
         public const string ReportsView        = "reports.view";        // workforce/leave reports
         public const string PayrollView        = "payroll.view";        // view payroll
         public const string PayrollManage      = "payroll.manage";      // run/export payroll
-        public const string PayrollLock        = "payroll.lock";        // lock/reopen payroll periods
+        public const string PayrollLock        = "payroll.lock";        // lock an approved payroll run (pay out the month)
         public const string PayrollApprove     = "payroll.approve";     // head of HR: sign off any line, approve a run, return it
         public const string PayrollSignoff     = "payroll.signoff";     // manager: sign off the lines of your direct reports
         public const string PayrollReopen      = "payroll.reopen";      // reopen a locked payroll run

@@ -39,7 +39,6 @@ Everyone signs in at the same URL and lands on `/home`. Pages are shown by permi
 | `/staff`, `/staff/:id` | Staff list, register, edit, deactivate, reset password, roles, per-user permission overrides, bulk actions | `staff.view` |
 | `/leave` | Leave requests: approve, reject, create, edit, balances, bulk actions | `leave.approve` |
 | `/roles` | Role management and per-role default permissions | `roles.manage` |
-| `/payroll-locks` | Payroll month locks (no enforcement yet; redefined in the payroll rebuild) | `payroll.lock` |
 | `/cash-advances` | Salary advance records | `cashadvance.manage` |
 
 ### Self-service pages (every signed-in account)

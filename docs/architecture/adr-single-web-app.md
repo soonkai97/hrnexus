@@ -18,7 +18,7 @@
 There is **one web app**, `projects/web`, plus `projects/shared-lib`. Every active account signs in at the same URL.
 
 - Self-service pages (`/home`, `/my-leave`, `/profile`) need only a signed-in account.
-- Management pages sit behind the permission key the server also enforces (`reports.view`, `staff.view`, `leave.approve`, `roles.manage`, `payroll.lock`, `cashadvance.manage`). A route the person cannot use redirects to `/home`.
+- Management pages sit behind the permission key the server also enforces (`reports.view`, `staff.view`, `leave.approve`, `roles.manage`, `payroll.view`, `cashadvance.manage`). A route the person cannot use redirects to `/home`.
 - The menu is filtered by permission, with a "My work" group shown to everyone. The frontend only hides what the server would refuse.
 - The `portal` login value and the `portal.admin` permission are gone. The "last administrator" lock-out guard (`RolesManageInvariant`) now protects `roles.manage`.
 - One nginx server, one image, one `dist`, one published port (8080), one Playwright project, one DAST target.

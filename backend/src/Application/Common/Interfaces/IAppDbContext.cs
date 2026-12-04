@@ -41,7 +41,6 @@ public interface IAppDbContext
     DbSet<Notification>       Notifications       { get; }
     DbSet<AuditLog>           AuditLogs           { get; }
     DbSet<PushSubscription>   PushSubscriptions   { get; }
-    DbSet<PayrollLock>           PayrollLocks            { get; }
     DbSet<HRNexus.Domain.Entities.CashAdvance> CashAdvances { get; }
     DbSet<PayrollRun>           PayrollRuns             { get; }
     DbSet<Payslip>              Payslips                { get; }

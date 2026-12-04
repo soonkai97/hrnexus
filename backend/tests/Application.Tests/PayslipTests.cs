@@ -295,7 +295,6 @@ public class PayslipTests
         c.Kit.Db.ChangeTracker.Clear();
         Assert.Equal("approved", (await c.Kit.Db.PayrollRuns.AsNoTracking().SingleAsync(r => r.Id == c.RunId)).State);
         Assert.Empty(await c.Kit.Db.Payslips.AsNoTracking().ToListAsync());
-        Assert.Empty(await c.Kit.Db.PayrollLocks.AsNoTracking().ToListAsync());
     }
 
     private sealed class ThrowingRenderer : IPayslipRenderer

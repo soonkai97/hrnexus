@@ -351,6 +351,34 @@ public class PayrollRunEndpointsTests(PostgresFixture fx)
         Assert.Equal(HttpStatusCode.Conflict, (await head.PostAsJsonAsync($"/api/payroll/runs/{id}/reopen", new { expectedVersion = await VersionOfAsync(head, id) })).StatusCode);
     }
 
+    // ── the old month lock is gone (8f) ───────────────────────────────────────────
+
+    /// <summary>
+    /// WHY: a month is locked by locking its payroll run, and only that. The older table of locked months protected nothing
+    /// and could disagree with the run, so its API must not exist, even for the person who holds payroll.lock.
+    /// </summary>
+    [Fact]
+    public async Task The_old_month_lock_api_no_longer_exists_and_the_run_lock_still_needs_payroll_lock()
+    {
+        using var env = await NewEnvAsync();
+        var locker = await LoginAsync(env, "U_LOCK");
+        var head = await LoginAsync(env, "HEAD");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await locker.GetAsync("/api/payroll-locks")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await locker.PostAsJsonAsync("/api/payroll-locks", new { year = 2026, month = 10 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await head.DeleteAsync("/api/payroll-locks/2026/10")).StatusCode);
+
+        // Locking a run is still a payroll.lock step: the head of HR holds it, a holder of only payroll.approve does not.
+        var prep = await LoginAsync(env, "PREP");
+        var id = await StartAsync(prep);
+        await prep.PostAsJsonAsync($"/api/payroll/runs/{id}/submit", new { expectedVersion = await VersionOfAsync(prep, id) });
+        await head.PostAsJsonAsync($"/api/payroll/runs/{id}/signoff-all", new { expectedVersion = await VersionOfAsync(head, id) });
+        await head.PostAsJsonAsync($"/api/payroll/runs/{id}/approve", new { expectedVersion = await VersionOfAsync(head, id) });
+        var approverOnly = await LoginAsync(env, "U_APPROVE");
+        Assert.Equal(HttpStatusCode.Forbidden, (await approverOnly.PostAsJsonAsync($"/api/payroll/runs/{id}/lock", new { expectedVersion = await VersionOfAsync(head, id) })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await head.PostAsJsonAsync($"/api/payroll/runs/{id}/lock", new { expectedVersion = await VersionOfAsync(head, id) })).StatusCode);
+    }
+
     // ── a manager sees only their own team ────────────────────────────────────────
 
     /// <summary>WHY: a manager holds only payroll.signoff. They must see their reports and nobody else, and may not list or open runs.</summary>

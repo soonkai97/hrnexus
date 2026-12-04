@@ -88,7 +88,7 @@ This phase is too large for one pass (Rule 13). It is delivered as **six sub-pha
 
 ### 8f: Fold in locks and cash advances, close out (about 0.5 day)
 
-- `PayrollLock` and its page/permission are replaced by the run's `locked` state; the `payroll.lock` key is retired (migration cleans grants). Cash advances stay a page but their repayments are run inputs.
+- `PayrollLock` and its page/permission are replaced by the run's `locked` state; the `payroll.lock` key is retired (migration cleans grants). _Superseded in 8f-1: the key is kept as the run's Lock permission; see the 8f detailed plan._ Cash advances stay a page but their repayments are run inputs.
 - E2E: start run, edit, submit, approve (second user), lock, staff reads the payslip, reopen refused after export.
 - CLAUDE.md payroll rules, README, ADR for the money and rate-table decisions, sign-off, multi-perspective review.
 
@@ -499,6 +499,31 @@ The scope line above says exports are generated "before lock". The code says oth
 **Assumptions for the owner and accountant (each goes in the questions file):** the statutory listings are generic lists of what the run took, **not** the EPF, SOCSO, EIS or e-PCB upload layouts (those need the official templates); "gross pay for reference" is shown because the contribution wage base is not stored on the line; the bank file has no header or footer line; the bank file must be uploaded as it is, because Excel turns an all-digit account number into a number (leading zeros lost).
 
 **Tests first (intent, not output):** a non-holder gets 403 and a holder of `payroll.view` alone also gets 403; an approved (unlocked) run is refused with 409; a file never carries a person who was left out; a name starting `=` or `@` is neutralised and an ordinary name is unchanged; the bank file leaves out a person with no account and says how many; bank, statutory and PCB files flip the run to exported and reopen is then refused, the summary does not; the audit row names the month and no figure; the bank file's amounts are the frozen net figures even after a later salary change.
+
+---
+
+## 8f detailed plan: retire the old month lock, then close out (5 Dec 2026)
+
+8f is two pull requests, because the first is a deletion across many files and the second is the close-out the phase needs.
+
+### 8f-1: retire the old month lock
+
+The run's `locked` state is now the only lock. The older `PayrollLock` feature (a table of locked months, a page, a controller, two commands, a query and a guard) was kept alive in 8c for the run to adopt. It protects nothing: `PayrollLockGuard` has no callers.
+
+**Decisions** (the plan in 8c left both to 8f):
+
+- **The guard is deleted, not wired into leave and cash advances.** Wiring it would refuse a leave change in a locked month, which contradicts the adjustments design: leave may change after a month is paid, and the difference is offered in the next run. A locked run is the protection; the leave module is deliberately allowed to move.
+- **`payroll.lock` is kept, not merged into `payroll.approve` or retired.** It is the key the run's own Lock step needs ("pay out the month"), and a separate key keeps the choice of who releases payment apart from who approves figures. Retiring it would need a grants migration and would remove that choice for no gain. Its label and description now say what it does, and it sits in the Finance group.
+
+**Removed:** the `PayrollLocks` table (migration `RetirePayrollLocks`), `PayrollLock`, `PayrollLockGuard`, `PayrollLocksController` (`/api/payroll-locks`), the lock and reopen period commands, `GetPayrollLocksQuery`, the `/payroll-locks` page, its service and menu entry. The run's Lock no longer writes a lock row and Reopen no longer removes one.
+
+**Data:** the old table held one row per locked month and nothing read it, so nothing is lost that a person could see. Take a backup before applying the migration anywhere that holds data (the migration cannot bring the rows back).
+
+**Tests first (intent):** the old API is gone (`/api/payroll-locks` answers 404 for everyone); locking and reopening a run work with no lock table and still need `payroll.lock` and `payroll.reopen`; the permission list and the shell menu no longer offer the page; the Finance group lists `payroll.lock` with a description that says it pays out a run.
+
+### 8f-2: close-out
+
+Full-lifecycle E2E (start, edit, submit, approve by a second person, lock, staff reads the payslip list, reopen refused after a file is taken), an ADR for the money and rate-table decisions, the CLAUDE.md and README payroll rules, the PAY requirement to test traceability table, the seven-perspective review, and the sign-off list with what only the owner and the accountant can tick.
 
 ---
 

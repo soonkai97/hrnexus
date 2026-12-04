@@ -1,6 +1,7 @@
 # Phase 7h: Feature management (module switches)
 
 > **Status:** `Draft` (design only, nothing built)
+> **Note (8f-1):** the `payroll-locks` module and page named below were retired in Phase 8f-1; read those rows as history.
 > **Created:** 2026-11-13 | **Updated:** 2026-11-13
 > **Depends on:** Phase 7 (remove shift log), 7c (architecture tests), 7d (ProblemCodes); best after 7f (dispatcher): `ListModules` can be the 7f pilot slice
 > **Reference:** IMS `docs/architecture/adr-modules-and-tracking-dimensions.md` section 4, `ModuleCatalog`, `RequiresModule`, `ModuleGateMiddleware`, `Features/Modules`

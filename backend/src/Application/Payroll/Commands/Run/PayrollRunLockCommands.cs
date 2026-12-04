@@ -12,7 +12,7 @@ namespace HRNexus.Application.Payroll.Commands.Run;
 /// <summary>
 /// Locks an approved run: the month is paid out. Writes a repayment for every cash advance from the amount the frozen
 /// payslip lines really took (never from the schedule), settles an advance exactly when its repayments reach what was
-/// lent, and creates (or adopts) the month's payroll lock row so the older lock guards agree.
+/// lent, and issues the month's payslips.
 /// </summary>
 public record LockPayrollRunCommand(Guid RunId, long ExpectedVersion, PayrollActor By) : IRequest;
 
@@ -60,9 +60,6 @@ public class LockPayrollRunCommandHandler(IAppDbContext db, IAuditService audit,
                 if (total >= advance.Amount) advance.MarkSettled();
             }
 
-            if (!await db.PayrollLocks.AnyAsync(l => l.Year == run.Year && l.Month == run.Month, c))
-                db.PayrollLocks.Add(PayrollLock.Create(run.Year, run.Month, req.By.Name, "Payroll run"));
-
             // One payslip for everyone paid, drawn from the frozen figures in the same transaction: the month is never
             // locked without its payslips, and a payslip never exists for figures that were not locked.
             foreach (var line in run.Lines.Where(l => !l.Excluded))
@@ -76,7 +73,7 @@ public class LockPayrollRunCommandHandler(IAppDbContext db, IAuditService audit,
 }
 
 /// <summary>
-/// Reopens a locked run for correction: back to draft, the month's lock row removed, this run's repayments deleted and
+/// Reopens a locked run for correction: back to draft, its payslips withdrawn, this run's repayments deleted and
 /// any advance they had settled put back to outstanding. Refused once payslips or a bank file were produced, or when
 /// a later month's run has moved past draft (it already relied on this month).
 /// </summary>
@@ -96,9 +93,6 @@ public class ReopenPayrollRunCommandHandler(IAppDbContext db, IAuditService audi
             if (await db.PayrollRuns.AnyAsync(r => r.Year * 12 + r.Month > index, c))
                 throw new InvalidOperationException("A later month's payroll run exists, so this month cannot be reopened.");
             run.Reopen(req.By.Id, clock.UtcNow);
-
-            var lockRow = await db.PayrollLocks.FirstOrDefaultAsync(l => l.Year == run.Year && l.Month == run.Month, c);
-            if (lockRow is not null) db.PayrollLocks.Remove(lockRow);
 
             // The figures are no longer final, so their payslips go; locking again issues them anew under the same numbers.
             db.Payslips.RemoveRange(await db.Payslips.Where(p => p.RunId == run.Id).ToListAsync(c));

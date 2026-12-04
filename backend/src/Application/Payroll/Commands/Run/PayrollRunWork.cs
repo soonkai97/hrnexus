@@ -27,7 +27,7 @@ internal static class PayrollRunWork
     /// </summary>
     public static async Task<PayrollRun> LoadAsync(IAppDbContext db, Guid id, CancellationToken ct)
     {
-        var run = await db.PayrollRuns.Include(r => r.Actors).Include(r => r.Lines).FirstOrDefaultAsync(r => r.Id == id, ct)
+        var run = await db.PayrollRuns.Include(r => r.Actors).Include(r => r.Adjustments).Include(r => r.Lines).FirstOrDefaultAsync(r => r.Id == id, ct)
             ?? throw new KeyNotFoundException("Payroll run not found.");
         var lines = db.PayrollRuns.Where(r => r.Id == id).SelectMany(r => r.Lines);
         await lines.Include(l => l.Items).LoadAsync(ct);
@@ -43,7 +43,8 @@ internal static class PayrollRunWork
     }
 
     public static PayrollRunBasis BasisOf(PayrollRunPeople loaded) =>
-        new(PayrollCalculator.Version, loaded.Month.Divisor, loaded.Month.Company.WorkdayHours, loaded.Month.DeductionCapRate, loaded.PolicyVersion);
+        new(PayrollCalculator.Version, loaded.Month.Divisor, loaded.Month.Company.WorkdayHours, loaded.Month.DeductionCapRate, loaded.PolicyVersion,
+            loaded.Month.Company.DaysMask);
 
     /// <summary>
     /// Calculates every person in the run again from what the database says now, keeping the hand-entered inputs,
@@ -62,7 +63,7 @@ internal static class PayrollRunWork
             if (!people.TryGetValue(line.EmployeeId, out var person))
                 throw new InvalidOperationException(
                     $"{line.StaffId} can no longer be calculated (no salary or employment this month). Leave them out of the run first.");
-            run.ApplyResult(line.EmployeeId, PayrollRunCalculator.Calculate(person with { Pcb = line.PcbAmount }, loaded.Month), by.Id, now);
+            run.ApplyResult(line.EmployeeId, PayrollRunCalculator.Calculate(WithRunInputs(person, run, line), loaded.Month), by.Id, now);
         }
 
         var present = run.Lines.Select(l => l.EmployeeId).ToHashSet();
@@ -73,7 +74,25 @@ internal static class PayrollRunWork
                 run.AddLine(PayrollRunLine.Create(person.EmployeeId, person.StaffId, person.Name), by.Id, now);
                 run.ApplyResult(person.EmployeeId, PayrollRunCalculator.Calculate(person, loaded.Month), by.Id, now);
             }
+        await OfferAdjustmentsAsync(db, run, by, now, ct);
         return missing;
+    }
+
+    /// <summary>The person as the run calculates them: what the database says, plus what was typed into this run (the PCB) and the corrections kept for them.</summary>
+    public static PersonSource WithRunInputs(PersonSource person, PayrollRun run, PayrollRunLine line) =>
+        person with
+        {
+            Pcb = line.PcbAmount,
+            Adjustments = run.KeptAdjustmentsFor(person.EmployeeId)
+                .Select(a => new AdjustmentRow(a.Id, PayrollAdjustments.Describe(a.IsRefund, a.Days, a.SourceYear, a.SourceMonth), a.IsRefund, a.Amount))
+                .ToList(),
+        };
+
+    /// <summary>Offers what locked months need corrected, replacing the offers still waiting for a decision. Only people this run pays are offered one.</summary>
+    public static async Task OfferAdjustmentsAsync(IAppDbContext db, PayrollRun run, PayrollActor by, DateTime now, CancellationToken ct)
+    {
+        var payable = run.Lines.Where(l => !l.Excluded).Select(l => l.EmployeeId).ToHashSet();
+        run.ReplaceProposals(await PayrollAdjustments.DueAsync(db, run.Year, run.Month, payable, ct), by.Id, now);
     }
 
     /// <summary>

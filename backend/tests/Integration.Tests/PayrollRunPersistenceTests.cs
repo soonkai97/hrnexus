@@ -66,6 +66,51 @@ public class PayrollRunPersistenceTests(PostgresFixture fx)
     }
 
     [Fact]
+    public async Task An_adjustment_and_the_decision_on_it_come_back_from_the_database_and_go_with_their_draft()
+    {
+        await using var db = await FreshAsync();
+        var (run, alice) = await SeedRunAsync(db);
+        var source = Guid.NewGuid();
+        var leave = Guid.NewGuid();
+        run.ReplaceProposals([new PayrollAdjustmentProposal(source, 2026, 9, alice.Id, leave, 1.5m, 173.07m)], run.Actors[0].StaffId, Now);
+        run.DecideAdjustment(run.Adjustments[0].Id, true, run.Actors[0].StaffId, Now);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var loaded = await db.PayrollRuns.Include(r => r.Adjustments).AsNoTracking().SingleAsync(r => r.Id == run.Id);
+        var a = Assert.Single(loaded.Adjustments);
+        Assert.Equal((source, 2026, 9, alice.Id, leave, 1.5m, 173.07m, PayrollAdjustmentStatus.Kept), (a.SourceRunId, a.SourceYear, a.SourceMonth, a.EmployeeId, a.LeaveId, a.Days, a.Amount, a.Status));
+        Assert.NotNull(a.DecidedBy);
+
+        db.PayrollRuns.Remove(await db.PayrollRuns.SingleAsync(r => r.Id == run.Id));
+        await db.SaveChangesAsync();
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""SELECT COUNT(*)::int AS "Value" FROM "PayrollAdjustments" """).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Replacing_proposals_on_a_loaded_run_deletes_the_old_offers_adds_the_new_and_keeps_what_was_decided()
+    {
+        await using var db = await FreshAsync();
+        var (run, alice) = await SeedRunAsync(db);
+        var preparer = run.Actors[0].StaffId;
+        var source = Guid.NewGuid();
+        run.ReplaceProposals(
+            [new PayrollAdjustmentProposal(source, 2026, 9, alice.Id, Guid.NewGuid(), 1m, 100m), new PayrollAdjustmentProposal(source, 2026, 8, alice.Id, Guid.NewGuid(), -2m, 200m)],
+            preparer, Now);
+        run.DecideAdjustment(run.Adjustments.Single(a => a.Days == 1m).Id, true, preparer, Now);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var loaded = await db.PayrollRuns.Include(r => r.Adjustments).SingleAsync(r => r.Id == run.Id);
+        loaded.ReplaceProposals([new PayrollAdjustmentProposal(source, 2026, 7, alice.Id, Guid.NewGuid(), 3m, 300m)], preparer, Now);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var after = await db.PayrollRuns.Include(r => r.Adjustments).AsNoTracking().SingleAsync(r => r.Id == run.Id);
+        Assert.Equal([(1m, "kept"), (3m, "proposed")], after.Adjustments.OrderBy(a => a.Days).Select(a => (a.Days, a.Status)));
+    }
+
+    [Fact]
     public async Task A_run_comes_back_whole_with_its_figures_lines_warnings_unpaid_days_and_history()
     {
         await using var db = await FreshAsync();
@@ -106,6 +151,7 @@ public class PayrollRunPersistenceTests(PostgresFixture fx)
         var advance = CashAdvance.Create(alice.Id, 900m, new DateOnly(2026, 10, 2), "Rent", "admin");
         db.CashAdvances.Add(advance);
         db.CashAdvanceRepayments.Add(CashAdvanceRepayment.Create(advance.Id, run.Id, 321.45m, Now));
+        run.ReplaceProposals([new PayrollAdjustmentProposal(Guid.NewGuid(), 2026, 9, alice.Id, Guid.NewGuid(), -1m, 98.76m)], run.Actors[0].StaffId, Now);
         await db.SaveChangesAsync();
 
         async Task<string> Raw(string sql) => await db.Database.SqlQueryRaw<string>(sql).SingleAsync();
@@ -122,6 +168,7 @@ public class PayrollRunPersistenceTests(PostgresFixture fx)
             (Table: "PayrollRunWarnings", Column: "Message", Plain: "4321.00"),
             (Table: "PayItems", Column: "Amount", Plain: "150.75"),
             (Table: "CashAdvanceRepayments", Column: "Amount", Plain: "321.45"),
+            (Table: "PayrollAdjustments", Column: "Amount", Plain: "98.76"),
         };
         foreach (var c in columns)
         {

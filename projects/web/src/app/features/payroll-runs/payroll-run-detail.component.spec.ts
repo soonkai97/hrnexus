@@ -83,6 +83,7 @@ describe('PayrollRunDetailComponent', () => {
     unverifiedRates: [],
     notInRun: [],
     allowedActions: [],
+    adjustments: [],
     ...over,
   });
 
@@ -98,6 +99,7 @@ describe('PayrollRunDetailComponent', () => {
       recalculate: vi.fn().mockReturnValue(of({ version: 8 })),
       updateLine: vi.fn().mockReturnValue(of({ version: 8 })),
       submit: vi.fn().mockReturnValue(of({ version: 8 })),
+      decideAdjustment: vi.fn().mockReturnValue(of({ version: 8 })),
       signOff: vi.fn().mockReturnValue(of({ version: 8 })),
       signOffAll: vi.fn().mockReturnValue(of({ signed: 2 })),
       returnRun: vi.fn().mockReturnValue(of({ version: 8 })),
@@ -340,6 +342,32 @@ describe('PayrollRunDetailComponent', () => {
 
     expect(svc['get']).not.toHaveBeenCalled();
     expect(store.detail()).toBeNull();
+  });
+
+  it('an adjustment waiting for a decision blocks the submit button, and deciding sends the choice for that adjustment', () => {
+    const waiting = {
+      id: 'a1',
+      employeeId: 'e1',
+      staffId: 'ALICE',
+      name: 'Alice',
+      kind: 'recovery' as const,
+      days: 1,
+      amount: 115.38,
+      sourceYear: 2026,
+      sourceMonth: 10,
+      status: 'proposed' as const,
+    };
+    load(
+      detail('draft', [line()], {
+        allowedActions: ['edit-lines', 'submit'],
+        adjustments: [waiting],
+      }),
+    );
+    expect(component.pendingAdjustments()).toBe(1);
+
+    component.decide(component.adjustments()[0]!, true);
+
+    expect(svc['decideAdjustment']).toHaveBeenCalledWith('r1', 'a1', true, 7);
   });
 
   it('leaving a person out needs a reason, and a negative PCB is refused', () => {

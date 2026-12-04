@@ -42,7 +42,8 @@ public static class PayrollRunActions
             case PayrollRunState.Draft when who.Manage:
                 actions.Add(EditLines);
                 actions.Add(Recalculate);
-                actions.Add(Submit);
+                // The run refuses to be submitted while a correction for an earlier month waits for a decision, so it is not offered.
+                if (!run.Adjustments.Any(a => a.Status == PayrollAdjustmentStatus.Proposed)) actions.Add(Submit);
                 if (run.CanDelete) actions.Add(Delete);
                 break;
             case PayrollRunState.Submitted when who.Approve:

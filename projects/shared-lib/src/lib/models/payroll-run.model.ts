@@ -87,6 +87,22 @@ export interface NotInRun {
   reason: string;
 }
 
+/** A correction to an earlier, locked month offered in a draft run (a leave approved or withdrawn after that month was paid). */
+export interface PayrollAdjustment {
+  id: string;
+  employeeId: string;
+  staffId: string;
+  name: string;
+  /** "refund" adds pay back; "recovery" takes pay back. Days and amount are always positive. */
+  kind: 'refund' | 'recovery';
+  days: number;
+  amount: number;
+  sourceYear: number;
+  sourceMonth: number;
+  /** "proposed" waits for a decision; "kept" is a line on the person's pay; "dismissed" changes nothing. */
+  status: 'proposed' | 'kept' | 'dismissed';
+}
+
 export interface PayrollRunDetail {
   summary: PayrollRunSummary;
   calculatorVersion: string;
@@ -100,6 +116,7 @@ export interface PayrollRunDetail {
   notInRun: NotInRun[];
   /** What the signed-in person may do with this run right now. The page draws only these buttons. */
   allowedActions: PayrollRunAction[];
+  adjustments: PayrollAdjustment[];
 }
 
 /** A manager's view of one run: only the lines of the people who report to them. */

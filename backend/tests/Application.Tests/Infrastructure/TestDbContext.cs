@@ -61,6 +61,7 @@ public class TestDbContext(DbContextOptions<TestDbContext> options)
         mb.Entity<E.PayrollRunLineItem>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<E.PayrollRunUnpaidDay>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<E.PayrollRunWarning>().Property(x => x.Id).ValueGeneratedNever();
+        mb.Entity<E.PayrollAdjustment>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<E.PayrollRun>(b =>
         {
             b.Property(r => r.Id).ValueGeneratedNever();
@@ -69,6 +70,8 @@ public class TestDbContext(DbContextOptions<TestDbContext> options)
             b.Navigation(r => r.Lines).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
             b.HasMany(r => r.Actors).WithOne().HasForeignKey(a => a.RunId);
             b.Navigation(r => r.Actors).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
+            b.HasMany(r => r.Adjustments).WithOne().HasForeignKey(a => a.RunId);
+            b.Navigation(r => r.Adjustments).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
         });
         mb.Entity<E.PayrollRunLine>(b =>
         {

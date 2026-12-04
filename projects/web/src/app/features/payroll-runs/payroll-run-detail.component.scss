@@ -136,6 +136,26 @@
     color: #b91c1c;
   }
 }
+.adjustments {
+  list-style: none;
+  padding-left: 0;
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .adj-text {
+    min-width: 0;
+    flex: 1 1 14rem;
+  }
+  .adj-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+}
 .not-in-run {
   max-height: 14rem;
   overflow-y: auto;

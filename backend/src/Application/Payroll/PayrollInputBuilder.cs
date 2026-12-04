@@ -17,6 +17,9 @@ public sealed record PayrollLeaveRow(Guid Id, string Type, DateOnly Start, DateO
 /// <summary>An outstanding cash advance: what was lent, the monthly schedule if any, and what earlier runs already took back.</summary>
 public sealed record AdvanceRow(Guid Id, decimal Amount, DateOnly AdvanceDate, decimal? RepaymentPerMonth, decimal Repaid);
 
+/// <summary>A correction to an earlier month that was kept: it becomes one line on this month's pay (a refund is an earning, a recovery a deduction).</summary>
+public sealed record AdjustmentRow(Guid Id, string Description, bool IsRefund, decimal Amount);
+
 /// <summary>Everything the database says about one person that a month's calculation needs, with nothing decrypted left to do.</summary>
 public sealed record PersonSource(
     Guid EmployeeId,
@@ -30,7 +33,8 @@ public sealed record PersonSource(
     IReadOnlyList<PayrollLeaveRow> Leave,
     IReadOnlyList<PayItem> PayItems,
     IReadOnlyList<AdvanceRow> Advances,
-    decimal? Pcb);
+    decimal? Pcb,
+    IReadOnlyList<AdjustmentRow>? Adjustments = null);
 
 /// <summary>The settings every person in one month's run is calculated with.</summary>
 public sealed record MonthContext(
@@ -63,6 +67,9 @@ public static class PayrollInputBuilder
     /// <summary>Cash advance repayments are applied before every other deduction.</summary>
     private const int AdvancePriority = int.MinValue;
 
+    /// <summary>A recovery of pay is taken right after the cash advances, before any pay-item deduction.</summary>
+    private const int AdjustmentPriority = int.MinValue + 1;
+
     public static BuiltInput Build(PersonSource p, MonthContext c)
     {
         var warnings = new List<PayrollWarning>();
@@ -86,6 +93,13 @@ public static class PayrollInputBuilder
             if (a.AdvanceDate > c.Last || scheduled <= 0m) continue;
             deductions.Add(new DeductionInput(
                 $"Cash advance repayment ({a.AdvanceDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)})", scheduled, AdvancePriority, a.Id));
+        }
+        // A refund is pay the person was owed: it is not wages for the month, so it counts toward no statutory contribution
+        // (an assumption for the accountant to confirm).
+        foreach (var adj in (p.Adjustments ?? []).OrderBy(a => a.Description, StringComparer.Ordinal).ThenBy(a => a.Id))
+        {
+            if (adj.IsRefund) earnings.Add(new EarningInput("adjustment", adj.Description, adj.Amount, CountsForEpf: false, CountsForSocsoEis: false, adj.Id));
+            else deductions.Add(new DeductionInput(adj.Description, adj.Amount, AdjustmentPriority, adj.Id));
         }
         foreach (var item in p.PayItems.Where(i => i.AppliesInMonth(c.Year, c.Month)).OrderBy(i => i.Priority).ThenBy(i => i.From).ThenBy(i => i.Id))
         {

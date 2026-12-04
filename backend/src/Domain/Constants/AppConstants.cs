@@ -92,6 +92,9 @@ public static class AppConstants
 
         /// <summary>Other deductions (cash advance repayments and the like) may take at most this share of a person's gross pay in a month.</summary>
         public const decimal DeductionCapRate = 0.5m;
+
+        /// <summary>How many locked months back a new run looks for late leave changes to offer as adjustments (older ones are settled outside the run).</summary>
+        public const int AdjustmentLookbackMonths = 12;
     }
 
     // ── Notification types ─────────────────────────────────────────────────────

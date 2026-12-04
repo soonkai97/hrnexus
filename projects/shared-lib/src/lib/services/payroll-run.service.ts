@@ -71,6 +71,18 @@ export class PayrollRunService {
     });
   }
 
+  decideAdjustment(
+    id: string,
+    adjustmentId: string,
+    keep: boolean,
+    expectedVersion: number,
+  ): Observable<{ version: number }> {
+    return this.http.post<{ version: number }>(
+      `${this.base}/${id}/adjustments/${adjustmentId}/${keep ? 'keep' : 'dismiss'}`,
+      { expectedVersion },
+    );
+  }
+
   returnRun(id: string, reason: string, expectedVersion: number): Observable<{ version: number }> {
     return this.http.post<{ version: number }>(`${this.base}/${id}/return`, {
       reason,

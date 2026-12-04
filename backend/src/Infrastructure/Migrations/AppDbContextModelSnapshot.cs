@@ -459,6 +459,60 @@ namespace HRNexus.Infrastructure.Migrations
                     b.ToTable("PayItems", (string)null);
                 });
 
+            modelBuilder.Entity("HRNexus.Domain.Entities.PayrollAdjustment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Amount")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("AppliedAmount")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Days")
+                        .HasPrecision(8, 4)
+                        .HasColumnType("numeric(8,4)");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LeaveId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourceMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SourceRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourceYear")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunId");
+
+                    b.HasIndex("SourceRunId");
+
+                    b.ToTable("PayrollAdjustments", (string)null);
+                });
+
             modelBuilder.Entity("HRNexus.Domain.Entities.PayrollLock", b =>
                 {
                     b.Property<Guid>("Id")
@@ -537,6 +591,9 @@ namespace HRNexus.Infrastructure.Migrations
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
+
+                    b.Property<int>("WorkingDaysMask")
+                        .HasColumnType("integer");
 
                     b.Property<int>("Year")
                         .HasColumnType("integer");
@@ -1212,6 +1269,15 @@ namespace HRNexus.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("HRNexus.Domain.Entities.PayrollAdjustment", b =>
+                {
+                    b.HasOne("HRNexus.Domain.Entities.PayrollRun", null)
+                        .WithMany("Adjustments")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("HRNexus.Domain.Entities.PayrollRunActor", b =>
                 {
                     b.HasOne("HRNexus.Domain.Entities.PayrollRun", null)
@@ -1318,6 +1384,8 @@ namespace HRNexus.Infrastructure.Migrations
             modelBuilder.Entity("HRNexus.Domain.Entities.PayrollRun", b =>
                 {
                     b.Navigation("Actors");
+
+                    b.Navigation("Adjustments");
 
                     b.Navigation("Lines");
                 });

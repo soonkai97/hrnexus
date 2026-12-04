@@ -15,6 +15,7 @@ import { Tag } from 'primeng/tag';
 import { Textarea } from 'primeng/textarea';
 import {
   ConfirmService,
+  PayrollAdjustment,
   PayrollItemLine,
   PayrollRunAction,
   PayrollRunLine,
@@ -99,10 +100,17 @@ export class PayrollRunDetailComponent implements OnInit, OnDestroy {
   readonly waiting = computed(() => this.included().filter((l) => !l.signedOffBy));
   readonly allSigned = computed(() => this.included().length > 0 && this.waiting().length === 0);
   readonly unverified = computed(() => this.detail()?.unverifiedRates ?? []);
+  readonly adjustments = this.store.adjustments;
+  readonly pendingAdjustments = this.store.pendingAdjustments;
 
   /** Whether the server offers the signed-in person this action on this run. */
   can(action: PayrollRunAction): boolean {
     return this.store.can(action);
+  }
+
+  /** Keeps or dismisses a correction for an earlier month. */
+  decide(a: PayrollAdjustment, keep: boolean): void {
+    this.store.decideAdjustment(a, keep).subscribe();
   }
 
   ngOnInit(): void {

@@ -27,9 +27,11 @@ public class LockPayrollRunCommandHandler(IAppDbContext db, IAuditService audit,
             PayrollRunWork.EnsureVersion(run, req.ExpectedVersion);   // nobody locks figures that changed since they looked
             run.Lock(req.By.Id, now);
 
-            // What each advance was really charged: the applied amount of the lines that name it.
+            // What each advance was really charged: the applied amount of the lines that name it. A recovery for an earlier
+            // month is also a deduction line, but it names an adjustment, which is neither an advance nor a pay item.
+            var adjustmentIds = run.Adjustments.Select(a => a.Id).ToHashSet();
             var applied = run.Lines.Where(l => !l.Excluded).SelectMany(l => l.Items)
-                .Where(i => i.Section == LineSection.OtherDeduction && i.SourceId != null && i.Amount > 0m)
+                .Where(i => i.Section == LineSection.OtherDeduction && i.SourceId != null && i.Amount > 0m && !adjustmentIds.Contains(i.SourceId.Value))
                 .GroupBy(i => i.SourceId!.Value)
                 .ToDictionary(g => g.Key, g => g.Sum(i => i.Amount));
             var ids = applied.Keys.ToList();

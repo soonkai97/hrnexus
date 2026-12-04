@@ -268,7 +268,9 @@ At most one `hrd-*` row may be active. The rounding column is **my assumption, n
 
 ### Corrections to a locked month (adjustments)
 
-A change after lock (a leave approved late, a leave withdrawn) never touches the locked run. When a run is started (and again at every recalculation of the draft) each earlier locked run's stored `PayrollRunUnpaidDay` rows are compared with what the leave module says now; the difference becomes a **`PayrollAdjustment` proposal** the preparer keeps or dismisses, and the decision is recorded so it is not proposed again. A kept adjustment is a line on the draft: a **positive earning** "Adjustment (refund of N days, month)" or a **positive deduction** "Adjustment (recovery of N days, month)" (the calculator rejects negative amounts), valued with the per-day amount stored for each original day. This is the last step of 8c and may slip to 8f if earlier steps take longer than planned.
+A change after lock (a leave approved late, a leave withdrawn) never touches the locked run. When a run is started (and again at every recalculation of the draft) each earlier locked run's stored `PayrollRunUnpaidDay` rows are compared, per person and per leave, with what the leave module says now; the difference becomes a **`PayrollAdjustment` proposal** in the draft. The preparer (`payroll.manage`) **keeps or dismisses** it, and the decision is the ledger: the difference offered is always `days now unpaid - (days the run deducted + signed days of adjustments already kept or dismissed for that leave)`, so nothing is offered twice and a later change to the same leave offers only the new difference. A kept adjustment is a line on that person's pay: a **positive earning** "Adjustment (refund of N days, month year)" or a **positive deduction** "Adjustment (recovery of N days, month year)" (the calculator rejects negative amounts). A run cannot be submitted while a proposal is undecided, and a decision can be changed while the run is a draft.
+
+Valuing: a refund uses what the locked run really deducted per day for that leave (stored amount over stored days); a recovery uses what a day of that month costs now (the salary in force that day) with the **divisor the locked run used**, so a change of company policy alone never invents money. As built (8c-7): the lookback is 12 locked months (`AppConstants.Payroll.AdjustmentLookbackMonths`); a person left out of the locked run, or not paid by the draft, is not offered one; a refund counts toward no EPF, SOCSO or EIS; a recovery the 50% cap cannot take is shown as an unapplied deduction and is not carried forward. The last three are assumptions for the accountant.
 
 ### People in a run, and deleting people
 
@@ -404,6 +406,28 @@ Opus review of the screens, all fixed:
 Also fixed from the minor list: "Sign off all" says how many lines it signed, the open person dialog follows the latest read after a refusal, cash advance amounts use `rm()`, a missing manager name no longer shows a GUID.
 
 **Accepted:** a head of HR who holds `payroll.approve` without `payroll.view` cannot open the run page (give approvers both when roles are set up); the staff list, shell and other older pages still call services directly (they predate the store rule and move with Phase 7g).
+
+### 8c-7 built (4 Dec 2026) and its opus review
+
+**Built:** adjustments for late leave changes (see "Corrections to a locked month"): `PayrollAdjustment` (owned by the draft run, amount encrypted, migration `PayrollAdjustments`, which also adds `PayrollRuns.WorkingDaysMask`), `PayrollAdjustments.DueAsync` (the comparison), `DecidePayrollAdjustmentCommand` and `POST runs/{id}/adjustments/{adjId}/keep | dismiss`, an `adjustments` list on the run detail, and an "Adjustments for earlier months" panel on the run page. A refund is an earning line, a recovery a deduction line that names the adjustment as its source (lock ignores it when it works out cash advance repayments).
+
+Opus review, all four must-fix findings fixed with a failing test first:
+
+| Finding                                                                                                                     | Severity | Resolution                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A kept adjustment for someone later left out of the draft read as settled but was never paid, so it was never offered again | High     | Leaving a person out deletes every adjustment of theirs in the draft; the difference comes back in the next run                                                                                                |
+| A recovery the 50% cap only partly took was recorded as fully recovered                                                     | High     | Lock records what each kept recovery really took (`AppliedAmount`); only that share counts as settled and the rest is offered again                                                                            |
+| A dismissed refund counted as days given back, so the same day could be charged twice if the leave changed back             | High     | The ledger keeps "charged" (deducted plus kept) apart from "answered" (plus dismissed): nothing is offered when the leave agrees with what was answered, otherwise the offer is measured from what was charged |
+| A change of working week or day length created corrections for 12 months                                                    | Med      | The run stores its working week (`WorkingDaysMask`) and day length; the old month is compared under them. Runs made before this have no mask and use today's week                                              |
+| The server still offered `submit` while an adjustment waited                                                                | Low      | `PayrollRunActions` leaves `submit` out while any adjustment is `proposed`                                                                                                                                     |
+
+**Accepted, for the accountant or a later step:**
+
+- A change to **which leave types cost pay** (the catalogue's `DeductsPay`) is not pinned: it can offer corrections for past months. The preparer dismisses them.
+- A recovery is valued without the original month's cap (a person already deducted a whole basic can be offered more); a refund counts toward no EPF, SOCSO or EIS; both are assumptions to confirm.
+- `DueAsync` reads each of up to 12 locked months inside the Serializable transaction (Start, Recalculate, Submit, leave-out). Loading the 12 months' leave and salaries once is a later optimisation if retries show up.
+- Submitting can find a proposal the page has not shown yet; the run is refused with a message that says to recalculate.
+- Not covered by E2E: a locked month needs verified rate rows, which cannot be undone on the shared Docker database; the adjustment paths are proven in the Application suite (21 tests) and on Postgres.
 
 ---
 

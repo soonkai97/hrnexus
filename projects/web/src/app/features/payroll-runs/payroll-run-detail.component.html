@@ -74,7 +74,7 @@
           label="Submit for sign-off"
           icon="pi pi-send"
           severity="primary"
-          [disabled]="busy()"
+          [disabled]="busy() || pendingAdjustments() > 0"
           (onClick)="submit()"
         />
       }
@@ -277,6 +277,61 @@
             </tr>
           </ng-template>
         </p-table>
+      </p-card>
+    }
+
+    @if (adjustments().length > 0) {
+      <p-card styleClass="nc-card side-card">
+        <h3 class="side-title">Adjustments for earlier months</h3>
+        <p class="side-note">
+          Leave changed after these months were paid. Keep an adjustment to put it on the person's
+          pay in this run, or dismiss it. Each one needs a decision before the run can be submitted.
+        </p>
+        <ul class="plain-list adjustments">
+          @for (a of adjustments(); track a.id) {
+            <li>
+              <span class="adj-text">
+                <strong>{{ a.name }}</strong> <span class="muted">{{ a.staffId }}</span>:
+                {{ a.kind === 'refund' ? 'refund' : 'recovery' }} of {{ a.days }}
+                {{ a.days === 1 ? 'day' : 'days' }} in
+                {{ monthLabel(a.sourceYear, a.sourceMonth) }},
+                <strong>{{ rm(a.amount) }}</strong>
+              </span>
+              <span class="adj-actions">
+                <p-tag
+                  [value]="a.status"
+                  [severity]="
+                    a.status === 'kept'
+                      ? 'success'
+                      : a.status === 'dismissed'
+                        ? 'secondary'
+                        : 'warn'
+                  "
+                />
+                @if (can('edit-lines')) {
+                  @if (a.status !== 'kept') {
+                    <p-button
+                      label="Keep"
+                      size="small"
+                      [disabled]="busy()"
+                      (onClick)="decide(a, true)"
+                    />
+                  }
+                  @if (a.status !== 'dismissed') {
+                    <p-button
+                      label="Dismiss"
+                      size="small"
+                      severity="secondary"
+                      [outlined]="true"
+                      [disabled]="busy()"
+                      (onClick)="decide(a, false)"
+                    />
+                  }
+                }
+              </span>
+            </li>
+          }
+        </ul>
       </p-card>
     }
 

@@ -193,6 +193,26 @@ namespace HRNexus.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HRNexus.Domain.Entities.HolidayCalendar", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Year");
+
+                    b.ToTable("HolidayCalendars");
+                });
+
             modelBuilder.Entity("HRNexus.Domain.Entities.LeaveEntitlement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -822,6 +842,24 @@ namespace HRNexus.Infrastructure.Migrations
                     b.ToTable("Payslips", (string)null);
                 });
 
+            modelBuilder.Entity("HRNexus.Domain.Entities.PublicHoliday", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Year", "Date");
+
+                    b.ToTable("PublicHolidays", (string)null);
+                });
+
             modelBuilder.Entity("HRNexus.Domain.Entities.PushSubscription", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1359,6 +1397,15 @@ namespace HRNexus.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("HRNexus.Domain.Entities.PublicHoliday", b =>
+                {
+                    b.HasOne("HRNexus.Domain.Entities.HolidayCalendar", null)
+                        .WithMany("Holidays")
+                        .HasForeignKey("Year")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("HRNexus.Domain.Entities.RolePermission", b =>
                 {
                     b.HasOne("HRNexus.Domain.Entities.Role", null)
@@ -1409,6 +1456,11 @@ namespace HRNexus.Infrastructure.Migrations
                         .HasForeignKey("RateTableId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("HRNexus.Domain.Entities.HolidayCalendar", b =>
+                {
+                    b.Navigation("Holidays");
                 });
 
             modelBuilder.Entity("HRNexus.Domain.Entities.PayrollRun", b =>

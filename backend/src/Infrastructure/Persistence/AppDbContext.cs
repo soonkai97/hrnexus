@@ -18,6 +18,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserSe
     public DbSet<SalaryProfile>    SalaryProfiles    => Set<SalaryProfile>();
     public DbSet<CompanyPolicy>    CompanyPolicies   => Set<CompanyPolicy>();
     public DbSet<LeaveTypeDefinition> LeaveTypes     => Set<LeaveTypeDefinition>();
+    public DbSet<HolidayCalendar>  HolidayCalendars  => Set<HolidayCalendar>();
     public DbSet<StatutoryRateTable> StatutoryRateTables => Set<StatutoryRateTable>();
     public DbSet<RolePermission>          RolePermissions          => Set<RolePermission>();
     public DbSet<StaffPermissionOverride> StaffPermissionOverrides => Set<StaffPermissionOverride>();
@@ -62,6 +63,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserSe
         mb.ApplyConfiguration(new SalaryProfileConfiguration(encryptor));
         mb.ApplyConfiguration(new CompanyPolicyConfiguration());
         mb.ApplyConfiguration(new LeaveTypeDefinitionConfiguration());
+        mb.ApplyConfiguration(new HolidayCalendarConfiguration());
+        mb.ApplyConfiguration(new PublicHolidayConfiguration());
         mb.ApplyConfiguration(new StatutoryRateTableConfiguration());
         mb.ApplyConfiguration(new StatutoryRateBandConfiguration());
         mb.ApplyConfiguration(new RolePermissionConfiguration());

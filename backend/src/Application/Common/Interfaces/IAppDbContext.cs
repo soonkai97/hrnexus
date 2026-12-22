@@ -33,6 +33,7 @@ public interface IAppDbContext
     DbSet<SalaryProfile>    SalaryProfiles    { get; }
     DbSet<CompanyPolicy>    CompanyPolicies   { get; }
     DbSet<LeaveTypeDefinition> LeaveTypes     { get; }
+    DbSet<HolidayCalendar>  HolidayCalendars  { get; }
     DbSet<StatutoryRateTable> StatutoryRateTables { get; }
     DbSet<RolePermission>          RolePermissions          { get; }
     DbSet<StaffPermissionOverride> StaffPermissionOverrides { get; }

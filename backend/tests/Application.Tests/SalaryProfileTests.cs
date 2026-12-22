@@ -1,7 +1,10 @@
+using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
 using HRNexus.Application.Payroll.Commands;
+using HRNexus.Application.Payroll.Commands.Run;
 using HRNexus.Application.Payroll.Queries;
 using HRNexus.Application.Tests.Infrastructure;
+using HRNexus.Domain.Constants;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using E = HRNexus.Domain.Entities;
@@ -50,9 +53,27 @@ public class SalaryProfileTests
         return staff;
     }
 
-    private static AddSalaryProfileCommand Add(Guid staffId, decimal salary = 3500m, string from = "2026-01-01",
+    private static AddSalaryProfileCommand Add(Guid staffId, PayrollActor by, decimal salary = 3500m, string from = "2026-01-01",
         string frequency = "monthly", string? account = "1234567890") =>
-        new(staffId, salary, frequency, DateOnly.Parse(from), "Maybank", account, "Pay Roll");
+        new(staffId, salary, frequency, DateOnly.Parse(from), "Maybank", account, "Pay Roll", by);
+
+    /// <summary>Someone in payroll: every command and query re-checks the caller's permission in the database.</summary>
+    private static async Task<PayrollActor> Payroll(TestDbContext db, params string[] keys)
+    {
+        if (keys.Length == 0) keys = [AppConstants.Permissions.PayrollView, AppConstants.Permissions.PayrollManage];
+        var roleId = await RoleSeed.GrantAsync(db, $"PAY{Guid.NewGuid():N}"[..12], keys);
+        var clerk = E.Staff.Create($"C{Guid.NewGuid():N}"[..10], "Pay", "Clerk", null, "hash", new List<Guid> { roleId });
+        db.Staff.Add(clerk);
+        await db.SaveChangesAsync();
+        return new PayrollActor(clerk.Id, clerk.FullName);
+    }
+
+    /// <summary>The permission is withdrawn from this one person, as the override screen does.</summary>
+    private static async Task Revoke(TestDbContext db, PayrollActor by, string key)
+    {
+        db.StaffPermissionOverrides.Add(E.StaffPermissionOverride.Create(by.Id, key, granted: false));
+        await db.SaveChangesAsync();
+    }
 
     // ── Adding a profile ──────────────────────────────────────────────────────
 
@@ -63,7 +84,7 @@ public class SalaryProfileTests
         await using var db = CreateDb();
         var staff = await AddStaff(db);
 
-        await new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin")).Handle(Add(staff.Id), CancellationToken.None);
+        await new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin")).Handle(Add(staff.Id, await Payroll(db)), CancellationToken.None);
 
         Assert.Equal("hr.admin", (await db.SalaryProfiles.SingleAsync()).CreatedBy);
     }
@@ -74,7 +95,7 @@ public class SalaryProfileTests
         await using var db = CreateDb();
         var staff = await AddStaff(db);
 
-        await new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin")).Handle(Add(staff.Id), CancellationToken.None);
+        await new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin")).Handle(Add(staff.Id, await Payroll(db)), CancellationToken.None);
 
         var saved = await db.SalaryProfiles.SingleAsync();
         Assert.Equal(3500m, saved.BasicSalary);
@@ -90,10 +111,11 @@ public class SalaryProfileTests
         await using var db = CreateDb();
         var staff = await AddStaff(db);
         var handler = new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin"));
-        await handler.Handle(Add(staff.Id, 3500m, "2026-01-01"), CancellationToken.None);
+        var by = await Payroll(db);
+        await handler.Handle(Add(staff.Id, by, 3500m, "2026-01-01"), CancellationToken.None);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            handler.Handle(Add(staff.Id, 4000m, "2026-01-01"), CancellationToken.None));
+            handler.Handle(Add(staff.Id, by, 4000m, "2026-01-01"), CancellationToken.None));
 
         Assert.Equal(3500m, (await db.SalaryProfiles.SingleAsync()).BasicSalary);
     }
@@ -108,19 +130,21 @@ public class SalaryProfileTests
     {
         await using var db = CreateDb();
         var staff = await AddStaff(db);
+        var by = await Payroll(db);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin"))
-                .Handle(Add(staff.Id, salary, frequency: frequency), CancellationToken.None));
+                .Handle(Add(staff.Id, by, salary, frequency: frequency), CancellationToken.None));
     }
 
     [Fact]
     public async Task Add_ForAnUnknownStaff_Throws()
     {
         await using var db = CreateDb();
+        var by = await Payroll(db);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin")).Handle(Add(Guid.NewGuid()), CancellationToken.None));
+            new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin")).Handle(Add(Guid.NewGuid(), by), CancellationToken.None));
     }
 
     [Fact]
@@ -130,7 +154,7 @@ public class SalaryProfileTests
         var staff = await AddStaff(db);
         var audit = new CapturingAudit();
 
-        await new AddSalaryProfileCommandHandler(db, audit, new StubUser("hr.admin")).Handle(Add(staff.Id, 4321m), CancellationToken.None);
+        await new AddSalaryProfileCommandHandler(db, audit, new StubUser("hr.admin")).Handle(Add(staff.Id, await Payroll(db), 4321m), CancellationToken.None);
 
         var row = Assert.Single(audit.Changes);
         Assert.DoesNotContain("4321", row);
@@ -145,12 +169,13 @@ public class SalaryProfileTests
         await using var db = CreateDb();
         var staff = await AddStaff(db);
         var add = new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin"));
-        await add.Handle(Add(staff.Id, 3000m, "2025-01-01"), CancellationToken.None);
-        await add.Handle(Add(staff.Id, 3500m, "2026-01-01"), CancellationToken.None);
-        await add.Handle(Add(staff.Id, 4000m, "2027-01-01"), CancellationToken.None);   // future-dated
+        var by = await Payroll(db);
+        await add.Handle(Add(staff.Id, by, 3000m, "2025-01-01"), CancellationToken.None);
+        await add.Handle(Add(staff.Id, by, 3500m, "2026-01-01"), CancellationToken.None);
+        await add.Handle(Add(staff.Id, by, 4000m, "2027-01-01"), CancellationToken.None);   // future-dated
 
         var result = await new GetSalaryQueryHandler(db, new Clock(new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc)))
-            .Handle(new GetSalaryQuery(staff.Id), CancellationToken.None);
+            .Handle(new GetSalaryQuery(staff.Id, by.Id), CancellationToken.None);
 
         Assert.Equal(3500m, result.Current!.BasicSalary);   // the 2027 raise is not in effect yet
         Assert.Equal([4000m, 3500m, 3000m], result.History.Select(h => h.BasicSalary).ToArray());
@@ -163,7 +188,7 @@ public class SalaryProfileTests
         var staff = await AddStaff(db);
 
         var result = await new GetSalaryQueryHandler(db, new Clock(DateTime.UtcNow))
-            .Handle(new GetSalaryQuery(staff.Id), CancellationToken.None);
+            .Handle(new GetSalaryQuery(staff.Id, (await Payroll(db)).Id), CancellationToken.None);
 
         Assert.Null(result.Current);
         Assert.Empty(result.History);
@@ -173,9 +198,10 @@ public class SalaryProfileTests
     public async Task Get_ForAnUnknownStaff_Throws()
     {
         await using var db = CreateDb();
+        var by = await Payroll(db);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            new GetSalaryQueryHandler(db, new Clock(DateTime.UtcNow)).Handle(new GetSalaryQuery(Guid.NewGuid()), CancellationToken.None));
+            new GetSalaryQueryHandler(db, new Clock(DateTime.UtcNow)).Handle(new GetSalaryQuery(Guid.NewGuid(), by.Id), CancellationToken.None));
     }
 
     // ── Employment details ────────────────────────────────────────────────────
@@ -186,11 +212,12 @@ public class SalaryProfileTests
         await using var db = CreateDb();
         var staff = await AddStaff(db);
 
+        var by = await Payroll(db);
         await new SetEmploymentDetailsCommandHandler(db, new CapturingAudit()).Handle(
-            new SetEmploymentDetailsCommand(staff.Id, "citizen", new DateOnly(2025, 3, 3), null), CancellationToken.None);
+            new SetEmploymentDetailsCommand(staff.Id, "citizen", new DateOnly(2025, 3, 3), null, by), CancellationToken.None);
 
         var result = await new GetSalaryQueryHandler(db, new Clock(DateTime.UtcNow))
-            .Handle(new GetSalaryQuery(staff.Id), CancellationToken.None);
+            .Handle(new GetSalaryQuery(staff.Id, by.Id), CancellationToken.None);
         Assert.Equal("citizen", result.Employment.CitizenshipStatus);
         Assert.Equal(new DateOnly(2025, 3, 3), result.Employment.StartDate);
         Assert.Null(result.Employment.EndDate);
@@ -203,10 +230,11 @@ public class SalaryProfileTests
     {
         await using var db = CreateDb();
         var staff = await AddStaff(db);
+        var by = await Payroll(db);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             new SetEmploymentDetailsCommandHandler(db, new CapturingAudit()).Handle(
-                new SetEmploymentDetailsCommand(staff.Id, status, new DateOnly(2025, 3, 3), null), CancellationToken.None));
+                new SetEmploymentDetailsCommand(staff.Id, status, new DateOnly(2025, 3, 3), null, by), CancellationToken.None));
     }
 
     [Fact]
@@ -214,9 +242,55 @@ public class SalaryProfileTests
     {
         await using var db = CreateDb();
         var staff = await AddStaff(db);
+        var by = await Payroll(db);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             new SetEmploymentDetailsCommandHandler(db, new CapturingAudit()).Handle(
-                new SetEmploymentDetailsCommand(staff.Id, "permanent-resident", new DateOnly(2025, 3, 3), new DateOnly(2025, 3, 2)), CancellationToken.None));
+                new SetEmploymentDetailsCommand(staff.Id, "permanent-resident", new DateOnly(2025, 3, 3), new DateOnly(2025, 3, 2), by), CancellationToken.None));
+    }
+
+    // ── Access withdrawn ──────────────────────────────────────────────────────
+    // WHY: the endpoint policy answers from a cache that can lag behind a revoke or a deactivation. Pay must stop being
+    // readable and changeable the moment access is withdrawn, so each handler asks the database again.
+
+    [Fact]
+    public async Task Get_ByAHolderWhoWasRevoked_IsRefused()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        var by = await Payroll(db);
+        await Revoke(db, by, AppConstants.Permissions.PayrollView);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            new GetSalaryQueryHandler(db, new Clock(DateTime.UtcNow)).Handle(new GetSalaryQuery(staff.Id, by.Id), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Add_ByAHolderWhoWasRevoked_IsRefused_AndNothingIsStored()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        var by = await Payroll(db);
+        await Revoke(db, by, AppConstants.Permissions.PayrollManage);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            new AddSalaryProfileCommandHandler(db, new CapturingAudit(), new StubUser("hr.admin")).Handle(Add(staff.Id, by), CancellationToken.None));
+
+        Assert.Empty(await db.SalaryProfiles.ToListAsync());
+    }
+
+    [Fact]
+    public async Task SetEmployment_ByAHolderWhoWasRevoked_IsRefused_AndNothingIsStored()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        var by = await Payroll(db);
+        await Revoke(db, by, AppConstants.Permissions.PayrollManage);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            new SetEmploymentDetailsCommandHandler(db, new CapturingAudit()).Handle(
+                new SetEmploymentDetailsCommand(staff.Id, "citizen", new DateOnly(2025, 3, 3), null, by), CancellationToken.None));
+
+        Assert.Null((await db.Staff.SingleAsync(s => s.Id == staff.Id)).EmploymentStartDate);
     }
 }

@@ -67,7 +67,7 @@ public class HolidayCalendar
             var name = rawName?.Trim() ?? "";
             if (date.Year != Year)
                 throw new ArgumentException($"{date:yyyy-MM-dd} is not in {Year}.");
-            if (name.Length is 0 or > MaxNameLength)
+            if (name.Length is 0 or > MaxNameLength || name.Any(char.IsControl))
                 throw new ArgumentException($"Give each holiday a name of at most {MaxNameLength} characters.");
             if (!wanted.TryAdd(date, name))
                 throw new ArgumentException($"{date:yyyy-MM-dd} is listed twice.");

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using HRNexus.Application.Common.Interfaces;
 using HRNexus.Application.Holidays;
 using HRNexus.Application.Tests.Infrastructure;
@@ -47,6 +48,33 @@ public class PublicHolidayCalendarTests
 
     private static Task<PublicHolidayYearDto> Read(TestDbContext db, int year = 2027) =>
         new GetPublicHolidaysQueryHandler(db).Handle(new GetPublicHolidaysQuery(year), CancellationToken.None);
+
+    private sealed class FakeDbException(bool transient) : DbException("save failed")
+    {
+        public override bool IsTransient => transient;
+    }
+
+    /// <summary>A database that refuses the next save with the given failure.</summary>
+    private sealed class FailingDbContext(DbContextOptions<TestDbContext> options, bool transient) : TestDbContext(options)
+    {
+        public override Task<int> SaveChangesAsync(CancellationToken ct = default) =>
+            throw new DbUpdateException("save failed", new FakeDbException(transient));
+    }
+
+    private static Task<int> SaveWithFailure(bool transient)
+    {
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var db = new FailingDbContext(options, transient);
+        return Save(db, 0, Day(5, 1, "Workers' Day"));
+    }
+
+    [Fact]
+    public async Task A_save_that_hits_the_unique_key_is_reported_as_changed_by_someone_else() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveWithFailure(transient: false));
+
+    [Fact]
+    public async Task A_passing_database_failure_is_left_for_the_retry_and_not_blamed_on_someone_else() =>
+        await Assert.ThrowsAsync<DbUpdateException>(() => SaveWithFailure(transient: true));
 
     [Fact]
     public async Task A_year_never_saved_reads_as_unsaved_and_empty()
@@ -134,6 +162,7 @@ public class PublicHolidayCalendarTests
         new[] { Day(5, 1, "   ") },                                           // no name
         new[] { Day(5, 1, new string('x', 101)) },                            // a name that does not fit
         new[] { new PublicHolidayDto(new DateOnly(2027, 5, 1), null!) },
+        new[] { Day(5, 1, "Workers\u0000Day") },                            // the database cannot store it
     };
 
     [Theory]

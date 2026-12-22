@@ -1,3 +1,4 @@
+using System.Data.Common;
 using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
 using HRNexus.Domain.Entities;
@@ -35,9 +36,10 @@ public class SavePublicHolidaysCommandHandler(IAppDbContext db, IAuditService au
             var (added, removed) = calendar.Replace(req.Holidays.Select(h => (h.Date, h.Name)), currentUser.UserName);
 
             try { await db.SaveChangesAsync(c); }
-            catch (DbUpdateException)
+            catch (DbUpdateException ex) when (ex.InnerException is not DbException { IsTransient: true })
             {
-                // Two first saves raced and the second hit the key, or the version check passed on stale data.
+                // Two first saves raced and the second hit the key. A passing failure (serialization, a dropped
+                // connection) is left for the retry, which re-reads the year and answers from what is there.
                 throw new InvalidOperationException(StaleMessage);
             }
 

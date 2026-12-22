@@ -1,4 +1,5 @@
 ﻿using HRNexus.Domain.Constants;
+using HRNexus.Domain.Policy;
 
 namespace HRNexus.Domain.Entities;
 
@@ -12,6 +13,8 @@ public class LeaveRequest
     public string?  StartTime  { get; private set; }  // HH:mm, nullable
     public string?  EndTime    { get; private set; }  // HH:mm, nullable
     public decimal? Hours      { get; private set; }  // explicit hours, null for pre-migration records
+    public int?     CountedDaysMask  { get; private set; }  // the days <see cref="Hours"/> was counted by (bit mask of ISO weekdays)
+    public decimal? CountedDayHours  { get; private set; }  // and the length of one of those days
     public string?  Notes            { get; private set; }
     public string?  RejectionReason  { get; private set; }  // set by manager when rejecting
     public string   Status           { get; private set; } = default!; // pending | approved | rejected | cancelled
@@ -60,6 +63,20 @@ public class LeaveRequest
         RejectionReason = status.Equals(AppConstants.Leave.Rejected, StringComparison.OrdinalIgnoreCase)
             ? rejectionReason
             : null;  // clear rejection reason when status is no longer rejected
+    }
+
+    /// <summary>The schedule <see cref="Hours"/> was counted with; null for rows recorded before it was kept.</summary>
+    public WorkSchedule? CountingBasis =>
+        CountedDaysMask is { } mask && CountedDayHours is { } hours ? new WorkSchedule(mask, hours) : null;
+
+    /// <summary>
+    /// Keeps the schedule the hours were counted with, so a later change of the working week or day length moves
+    /// neither the hours nor the share of them each year carries. Call it whenever the hours are calculated.
+    /// </summary>
+    public void RecordCountingBasis(WorkSchedule schedule)
+    {
+        CountedDaysMask = schedule.DaysMask;
+        CountedDayHours = schedule.WorkdayHours;
     }
 
     public void Cancel()

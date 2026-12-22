@@ -107,12 +107,17 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                 var countsDaysDifferently = existing is not null
                     && existing.EndDate.Date >= dt.LocalNow.Date
                     && catalog.ScheduleFor(existing.LeaveType, policy.Schedule) != schedule;
-                var hours = datesOrTimesChanged || countsDaysDifferently || existing?.Hours is null
+                var recalculated = datesOrTimesChanged || countsDaysDifferently || existing?.Hours is null;
+                var hours = recalculated
                     ? LeaveHoursCalculator.Calculate(req.StartDate, req.EndDate, req.StartTime, req.EndTime, schedule)
-                    : existing.Hours.Value;
+                    : existing!.Hours!.Value;
 
                 if (!isRejectedOrCancelled && def.Pool != LeavePools.None)
-                    await EnsureSufficientBalanceAsync(req, def, hours, catalog, policy.Schedule, ct);
+                {
+                    // Kept hours are split over the years by what they were counted with, not by today's week.
+                    var basis = recalculated ? schedule : existing!.CountingBasis ?? schedule;
+                    await EnsureSufficientBalanceAsync(req, def, hours, basis, catalog, policy.Schedule, ct);
+                }
 
                 await EnsureNoOverlapAsync(req, ct);
 
@@ -122,6 +127,7 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                     existing.Update(req.LeaveType, req.StartDate, req.EndDate,
                         req.StartTime, req.EndTime, hours,
                         req.Notes, req.Status, req.RejectionReason);
+                    if (recalculated) existing.RecordCountingBasis(schedule);
                     await db.SaveChangesAsync(ct);
 
                     if (tx != null) { await tx.CommitAsync(ct); tx.Dispose(); tx = null; }
@@ -151,6 +157,7 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                         req.StartDate, req.EndDate,
                         req.StartTime, req.EndTime, hours,
                         req.Notes, id: newLeaveId);
+                    leave.RecordCountingBasis(schedule);
                     if (!resolvedStatus.Equals(AppConstants.Leave.Pending, StringComparison.OrdinalIgnoreCase))
                         leave.Update(req.LeaveType, req.StartDate, req.EndDate,
                             req.StartTime, req.EndTime, hours,
@@ -282,18 +289,18 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
 
     /// <summary>Throws if the request would exceed the balance the type is charged to: the person's annual
     /// (incl. emergency) or sick entitlement, or the type's own company-wide allowance. A request that crosses
-    /// 31 Dec / 1 Jan is checked per year, by the days that fall in each year (counted by the type's schedule).
+    /// 31 Dec / 1 Jan is checked per year, by the share of its hours that falls in each year
+    /// (split by <paramref name="basis"/>, the schedule those hours were counted with).
     /// Runs inside the Serializable transaction so the read can't race a concurrent insert.</summary>
     private async Task EnsureSufficientBalanceAsync(UpsertLeaveCommand req, LeaveTypeDefinition def, decimal hours,
-        LeaveCatalog catalog, WorkSchedule company, CancellationToken ct)
+        WorkSchedule basis, LeaveCatalog catalog, WorkSchedule company, CancellationToken ct)
     {
         var poolName = def.Pool == LeavePools.Own ? def.Label.ToLowerInvariant() : def.Pool;
         var poolKeys = catalog.PoolKeys(def);
-        var schedule = def.ScheduleFor(company);
 
         for (var year = req.StartDate.Year; year <= req.EndDate.Year; year++)
         {
-            var requested = LeaveHoursCalculator.HoursInYear(req.StartDate, req.EndDate, hours, year, schedule);
+            var requested = LeaveHoursCalculator.HoursInYear(req.StartDate, req.EndDate, hours, year, basis);
             if (requested <= 0) continue;
 
             decimal entitlementHours;
@@ -321,9 +328,9 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                          && l.Status != AppConstants.Leave.Rejected
                          && l.Status != AppConstants.Leave.Cancelled
                          && l.Id != (req.Id ?? Guid.Empty))
-                .Select(l => new { l.LeaveType, l.StartDate, l.EndDate, l.Hours })
+                .Select(l => new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours, l.CountedDaysMask, l.CountedDayHours))
                 .ToListAsync(ct);
-            var usedHours = others.Sum(l => LeaveHoursCalculator.HoursInYear(l.StartDate, l.EndDate, l.Hours, year, catalog.ScheduleFor(l.LeaveType, company)));
+            var usedHours = others.Sum(l => LeaveBalanceCalculator.HoursInYear(catalog, company, l, year));
 
             if (usedHours + requested > entitlementHours)
             {

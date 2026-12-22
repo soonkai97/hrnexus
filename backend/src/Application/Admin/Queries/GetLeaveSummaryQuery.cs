@@ -52,7 +52,7 @@ public class GetLeaveSummaryQueryHandler(IAppDbContext db, IDateTimeProvider dt)
                      && l.Status != "cancelled"
                      && l.StartDate <= endOfYear
                      && l.EndDate   >= startOfYear)
-            .Select(l => new { l.EmployeeId, Row = new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours) })
+            .Select(l => new { l.EmployeeId, Row = new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours, l.CountedDaysMask, l.CountedDayHours) })
             .ToListAsync(ct);
 
         var byEmployee = leaves

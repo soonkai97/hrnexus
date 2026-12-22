@@ -24,8 +24,9 @@ public record LeaveTypeBalanceDto(
     decimal? PoolUsed,
     decimal? Remaining);
 
-/// <summary>A leave as the balance views read it: type, dates and stored hours.</summary>
-public record LeaveRow(string LeaveType, DateTime StartDate, DateTime EndDate, decimal? Hours);
+/// <summary>A leave as the balances read it: type, dates, stored hours and the schedule they were counted with.</summary>
+public record LeaveRow(string LeaveType, DateTime StartDate, DateTime EndDate, decimal? Hours,
+    int? CountedDaysMask, decimal? CountedDayHours);
 
 /// <summary>What the views show for one person and year; the old fixed fields are kept next to <see cref="Types"/>.</summary>
 public record LeaveBalanceResult(
@@ -41,11 +42,23 @@ public record LeaveBalanceResult(
 
 /// <summary>
 /// Turns a person's leave into the per-type lines and totals the balance and summary views show. The one place
-/// that charges hours to a year, so the three views (one person, everyone, summary) can never disagree: every
-/// leave is counted by its own type's schedule (working days, or calendar days for a calendar-day type).
+/// that charges hours to a year, so the views, the balance check and carry-over can never disagree: every leave
+/// costs its stored hours, read by the schedule they were counted with.
 /// </summary>
 public static class LeaveBalanceCalculator
 {
+    /// <summary>
+    /// The hours of one leave charged to <paramref name="year"/>. A row that did not keep its counting basis is
+    /// read by its type's schedule under today's working week.
+    /// </summary>
+    public static decimal HoursInYear(LeaveCatalog catalog, WorkSchedule company, LeaveRow leave, int year)
+    {
+        var schedule = leave is { CountedDaysMask: { } mask, CountedDayHours: { } dayHours }
+            ? new WorkSchedule(mask, dayHours)
+            : catalog.ScheduleFor(leave.LeaveType, company);
+        return LeaveHoursCalculator.HoursInYear(leave.StartDate, leave.EndDate, leave.Hours, year, schedule);
+    }
+
     /// <param name="catalog">The company's leave types.</param>
     /// <param name="company">The company working week (a type may count calendar days instead).</param>
     /// <param name="leaves">The person's pending and approved leave touching the year.</param>
@@ -58,7 +71,7 @@ public static class LeaveBalanceCalculator
         var used = catalog.Types.ToDictionary(t => t.Key, _ => 0m, StringComparer.OrdinalIgnoreCase);
         foreach (var l in leaves)
         {
-            var hours = LeaveHoursCalculator.HoursInYear(l.StartDate, l.EndDate, l.Hours, year, catalog.ScheduleFor(l.LeaveType, company));
+            var hours = HoursInYear(catalog, company, l, year);
             used[l.LeaveType] = used.GetValueOrDefault(l.LeaveType) + hours;
         }
 

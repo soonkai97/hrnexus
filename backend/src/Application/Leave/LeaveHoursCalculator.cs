@@ -40,21 +40,31 @@ public static class LeaveHoursCalculator
     }
 
     /// <summary>
-    /// The part of a leave charged to <paramref name="year"/>. A single day belongs wholly to its own
-    /// year; a longer leave is split by the working days that fall in the year. <paramref name="totalHours"/>
-    /// (the stored value) is only used for a single day; null (rows from before hours were stored) falls
-    /// back to the working-day rule.
+    /// The part of a leave charged to <paramref name="year"/>. The stored <paramref name="totalHours"/> are what
+    /// the leave costs: inside one year they are used as they are, and across New Year they are split so the two
+    /// shares add up to them. <paramref name="schedule"/> is the one they were counted with (today's for a row
+    /// that did not keep it), so a later policy change moves neither share: the earlier year takes its working
+    /// days, up to the stored total, and the later year takes the rest. Null hours (rows from before hours were
+    /// stored) fall back to the working-day rule.
     /// </summary>
     public static decimal HoursInYear(DateTime startDate, DateTime endDate, decimal? totalHours, int year, WorkSchedule schedule)
     {
         var start = startDate.Date;
         var end = endDate.Date;
-        if (start == end)
-            return start.Year == year ? totalHours ?? (schedule.WorkingDaysBetween(start, end) * schedule.WorkdayHours) : 0m;
+        if (year < start.Year || year > end.Year) return 0m;
 
-        var from = start > new DateTime(year, 1, 1) ? start : new DateTime(year, 1, 1);
-        var to = end < new DateTime(year, 12, 31) ? end : new DateTime(year, 12, 31);
-        return from > to ? 0m : schedule.WorkingDaysBetween(from, to) * schedule.WorkdayHours;
+        decimal CountedIn(int y)
+        {
+            var from = start > new DateTime(y, 1, 1) ? start : new DateTime(y, 1, 1);
+            var to = end < new DateTime(y, 12, 31) ? end : new DateTime(y, 12, 31);
+            return schedule.WorkingDaysBetween(from, to) * schedule.WorkdayHours;
+        }
+
+        if (totalHours is not { } remaining) return CountedIn(year);
+
+        for (var y = start.Year; y < year; y++)
+            remaining -= Math.Min(remaining, CountedIn(y));
+        return year == end.Year ? remaining : Math.Min(remaining, CountedIn(year));
     }
 
     private static TimeSpan ParseTime(string hhmm)

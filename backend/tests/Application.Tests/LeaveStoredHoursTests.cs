@@ -249,4 +249,57 @@ public class LeaveStoredHoursTests
         Assert.Equal(24m, (await Balance(db, staff.Id, 2026)).AnnualUsed);
         Assert.Equal(16m, (await Balance(db, staff.Id, 2027)).AnnualUsed);
     }
+
+    // ── an own allowance is a number of days ──────────────────────────────────
+
+    private static Task<Guid> Hospitalisation(TestDbContext db, Guid staffId, DateTime start, DateTime end) =>
+        Handler(db).Handle(new UpsertLeaveCommand(null, staffId, "hospitalisation", start, end, null, null, null, null, "pending"),
+            CancellationToken.None);
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(10)]
+    public async Task OwnAllowance_AfterTheDayLengthChanges_KeepsTheSameDaysUsedAndLeft(int hours)
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        await Hospitalisation(db, staff.Id, D(2026, 11, 23), D(2026, 11, 27));   // 5 of the 60 days
+
+        await SetWorkingWeek(db, MonToFri, hours);
+
+        var line = (await Balance(db, staff.Id, 2026)).Types!.Single(t => t.Key == "hospitalisation");
+        Assert.Equal((5m * hours, 60m * hours, 55m * hours), (line.Used, line.Entitlement, line.Remaining));
+    }
+
+    [Fact]
+    public async Task Approving_OwnAllowanceLeave_AfterTheDayShortens_StillFitsTheDaysItBooked()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        await Hospitalisation(db, staff.Id, D(2026, 2, 2), D(2026, 2, 27));      // 20 days
+        await Hospitalisation(db, staff.Id, D(2026, 3, 2), D(2026, 3, 27));      // 20 days
+        var last = await Hospitalisation(db, staff.Id, D(2026, 12, 7), D(2026, 12, 18));   // 10 days: 50 of 60
+        await SetWorkingWeek(db, MonToFri, 6m);
+
+        // Stored hours (400h) exceed the allowance at 6h a day (360h), but only 50 of the 60 days are booked.
+        await Edit(db, await Stored(db, last), "approved");
+
+        Assert.Equal("approved", (await Stored(db, last)).Status);
+    }
+
+    // ── retyping between working-day and calendar-day types ───────────────────
+
+    [Fact]
+    public async Task RetypingToACalendarDayType_CountsAgain_EvenWhenTheCompanyNowWorksEveryDay()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        var id = await Apply(db, staff.Id, D(2026, 11, 23), D(2026, 11, 29));   // Mon-Fri week: 40h
+        await SetWorkingWeek(db, [1, 2, 3, 4, 5, 6, 7]);
+
+        await Edit(db, await Stored(db, id), "pending", type: "maternity");
+
+        var leave = await Stored(db, id);
+        Assert.Equal((56m, 127, 8m), (leave.Hours, leave.CountedDaysMask, leave.CountedDayHours));
+    }
 }

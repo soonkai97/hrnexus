@@ -49,14 +49,19 @@ public static class LeaveBalanceCalculator
 {
     /// <summary>
     /// The hours of one leave charged to <paramref name="year"/>. A row that did not keep its counting basis is
-    /// read by its type's schedule under today's working week.
+    /// read by its type's schedule under today's working week. An "own" balance is a number of days, so its leave
+    /// is the days it took (stored hours over the stored day length) valued at today's day length, as the allowance
+    /// is: a change of day length then moves neither days used nor days left.
     /// </summary>
     public static decimal HoursInYear(LeaveCatalog catalog, WorkSchedule company, LeaveRow leave, int year)
     {
         var schedule = leave is { CountedDaysMask: { } mask, CountedDayHours: { } dayHours }
             ? new WorkSchedule(mask, dayHours)
             : catalog.ScheduleFor(leave.LeaveType, company);
-        return LeaveHoursCalculator.HoursInYear(leave.StartDate, leave.EndDate, leave.Hours, year, schedule);
+        var hours = LeaveHoursCalculator.HoursInYear(leave.StartDate, leave.EndDate, leave.Hours, year, schedule);
+        return catalog.Find(leave.LeaveType)?.Pool == LeavePools.Own
+            ? hours * company.WorkdayHours / schedule.WorkdayHours
+            : hours;
     }
 
     /// <param name="catalog">The company's leave types.</param>
@@ -74,6 +79,7 @@ public static class LeaveBalanceCalculator
             var hours = HoursInYear(catalog, company, l, year);
             used[l.LeaveType] = used.GetValueOrDefault(l.LeaveType) + hours;
         }
+        foreach (var key in used.Keys.ToList()) used[key] = Math.Round(used[key], 2);
 
         decimal PoolUsed(string pool) => catalog.Types.Where(t => t.Pool == pool).Sum(t => used[t.Key]);
         var annualPool = PoolUsed(LeavePools.Annual);

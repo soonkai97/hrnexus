@@ -893,7 +893,9 @@ Rules the leave handlers enforce; each has a test in `LeaveFixesTests` (`docs/pr
 - **Stored hours are what a leave costs** (Phase 7s-a): `LeaveRequest.CountedDaysMask` and `CountedDayHours` keep the
   days and day length `Hours` was counted with (all seven days for a calendar-day type). `UpsertLeaveCommand` records them
   whenever it calculates hours; status-only edits and bulk actions keep them. Balances, the balance check and carry-over
-  never recount stored leave by today's policy (`LeaveBalanceCalculator.HoursInYear`).
+  never recount stored leave by today's policy (`LeaveBalanceCalculator.HoursInYear`). A type with its own yearly
+  `AllowanceDays` is balanced in **days**: stored hours over the stored day length, valued at today's day length like the
+  allowance, so a day-length change moves neither days used nor days left (the leave list still shows the stored hours).
 - **Charged per year** (`LeaveHoursCalculator.HoursInYear`): a leave inside one year is charged its stored hours. Across
   31 Dec / 1 Jan the earlier year takes its working days of the **stored** basis (at most the stored hours) and the later
   year takes the rest, so the two add up; this holds in the apply-time balance check (every year with a share needs an

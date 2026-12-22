@@ -101,12 +101,13 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                 var datesOrTimesChanged = existing is null
                     || existing.StartDate.Date != req.StartDate.Date || existing.EndDate.Date != req.EndDate.Date
                     || existing.StartTime != req.StartTime || existing.EndTime != req.EndTime;
-                // A type change between a working-day and a calendar-day type also changes the hours (the
-                // balance views and the balance check count a leave by its CURRENT type's schedule). Leave that
-                // has already ended keeps its stored hours: it can only become a no-show, which keeps its record.
+                // A type change between a working-day and a calendar-day type also changes the hours. Compare the
+                // types' own rule, not today's two schedules: they are equal in a seven-day week, while the stored
+                // hours may be from a shorter one. Leave that has already ended keeps its stored hours: it can only
+                // become a no-show, which keeps its record.
                 var countsDaysDifferently = existing is not null
                     && existing.EndDate.Date >= dt.LocalNow.Date
-                    && catalog.ScheduleFor(existing.LeaveType, policy.Schedule) != schedule;
+                    && (catalog.Find(existing.LeaveType)?.CountsCalendarDays ?? false) != def.CountsCalendarDays;
                 var recalculated = datesOrTimesChanged || countsDaysDifferently || existing?.Hours is null;
                 var hours = recalculated
                     ? LeaveHoursCalculator.Calculate(req.StartDate, req.EndDate, req.StartTime, req.EndTime, schedule)
@@ -297,10 +298,11 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
     {
         var poolName = def.Pool == LeavePools.Own ? def.Label.ToLowerInvariant() : def.Pool;
         var poolKeys = catalog.PoolKeys(def);
+        var request = new LeaveRow(def.Key, req.StartDate, req.EndDate, hours, basis.DaysMask, basis.WorkdayHours);
 
         for (var year = req.StartDate.Year; year <= req.EndDate.Year; year++)
         {
-            var requested = LeaveHoursCalculator.HoursInYear(req.StartDate, req.EndDate, hours, year, basis);
+            var requested = LeaveBalanceCalculator.HoursInYear(catalog, company, request, year);
             if (requested <= 0) continue;
 
             decimal entitlementHours;
@@ -332,7 +334,7 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                 .ToListAsync(ct);
             var usedHours = others.Sum(l => LeaveBalanceCalculator.HoursInYear(catalog, company, l, year));
 
-            if (usedHours + requested > entitlementHours)
+            if (Math.Round(usedHours + requested, 2) > entitlementHours)
             {
                 var remaining = Math.Max(0, entitlementHours - usedHours);
                 throw new InvalidOperationException(

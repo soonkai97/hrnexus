@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HRNexus.Application.Holidays;
 
 /// <summary>Replaces one year of the holiday calendar; a save made from a stale copy is refused.</summary>
+/// <param name="Year">The calendar year being replaced.</param>
 /// <param name="ExpectedVersion">The version the editor loaded (0 while the year was never saved).</param>
 /// <param name="Holidays">The complete year as it should be after the save.</param>
 public record SavePublicHolidaysCommand(int Year, int ExpectedVersion, IReadOnlyList<PublicHolidayDto> Holidays) : IRequest<int>;

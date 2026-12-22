@@ -8,6 +8,7 @@ namespace HRNexus.Application.Holidays;
 /// <summary>The company's public holidays for one year. Everyone signed in may read them.</summary>
 public record GetPublicHolidaysQuery(int Year) : IRequest<PublicHolidayYearDto>;
 
+/// <param name="Year">The calendar year asked for.</param>
 /// <param name="Saved">False while nobody has entered this year; a saved year may still hold no holidays.</param>
 /// <param name="Version">Counts saves of this year (0 = never saved); a save made from a stale copy is refused.</param>
 /// <param name="Holidays">In date order.</param>

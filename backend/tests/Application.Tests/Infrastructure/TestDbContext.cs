@@ -19,6 +19,7 @@ public class TestDbContext(DbContextOptions<TestDbContext> options)
     public DbSet<E.SalaryProfile>    SalaryProfiles    => Set<E.SalaryProfile>();
     public DbSet<E.CompanyPolicy>    CompanyPolicies   => Set<E.CompanyPolicy>();
     public DbSet<E.LeaveTypeDefinition> LeaveTypes     => Set<E.LeaveTypeDefinition>();
+    public DbSet<E.HolidayCalendar>  HolidayCalendars  => Set<E.HolidayCalendar>();
     public DbSet<E.StatutoryRateTable> StatutoryRateTables => Set<E.StatutoryRateTable>();
     public DbSet<E.RolePermission>          RolePermissions          => Set<E.RolePermission>();
     public DbSet<E.StaffPermissionOverride> StaffPermissionOverrides => Set<E.StaffPermissionOverride>();
@@ -84,6 +85,16 @@ public class TestDbContext(DbContextOptions<TestDbContext> options)
             b.HasMany(l => l.Warnings).WithOne().HasForeignKey(w => w.LineId);
             b.Navigation(l => l.Warnings).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
         });
+
+        // A holiday calendar is keyed by its year and each holiday by its date, like production.
+        mb.Entity<E.HolidayCalendar>(b =>
+        {
+            b.HasKey(c => c.Year);
+            b.Property(c => c.Year).ValueGeneratedNever();
+            b.HasMany(c => c.Holidays).WithOne().HasForeignKey(h => h.Year);
+            b.Navigation(c => c.Holidays).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        mb.Entity<E.PublicHoliday>().HasKey(h => new { h.Year, h.Date });
 
         // Leave types are keyed by their slug, like production.
         mb.Entity<E.LeaveTypeDefinition>().HasKey(t => t.Key);

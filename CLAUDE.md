@@ -447,16 +447,21 @@ Every component SCSS starts with:
 
 Tokens resolve to CSS custom properties (`var(--nc-bg-surface)` etc.). The app has **one light theme** (no dark mode, no toggle; Phase 7p): the palette is defined once on `:root` in `styles.scss`, and the element colour rules under the second `:root { ... }` block keep their specificity by staying scoped to `:root`. Do not add `[data-theme]`, `prefers-color-scheme` or a theme service.
 
-### Critical SCSS gotcha — `:host :deep()` vs `.[class] :deep()`
+### Critical SCSS gotcha — `:host ::ng-deep`, never `:deep()`
 
-**Never use `.[class] :deep(...)` to target PrimeNG internals.** Angular compiles `.table-card :deep(.foo)` to `.table-card[_ngcontent-C] .foo`. The class applied via `styleClass` on `<p-card>` lands on p-card's internal template div, which has p-card's own `_ngcontent` — not the parent's. The rule silently never fires.
+**Angular has no `:deep()`** (that is Vue). It reaches the browser literally, the browser drops the whole rule, and nothing
+warns; `scripts/scss-deep.test.mjs` (in `npm run guard:test`) fails on it. **Also never scope by a `styleClass`:**
+`.table-card ::ng-deep .foo` compiles to `.table-card[_ngcontent-C] .foo`, but the class applied via `styleClass` on `<p-card>`
+lands on p-card's internal div, which does not carry the parent's `_ngcontent`, so the rule never fires.
 
 ```scss
-// ✗ broken
-.table-card :deep(.p-datatable-table) { display: block; }
+// ✗ broken: not Angular syntax
+:host ::ng-deep .p-datatable-table { display: block; }
+// ✗ broken: the class is not in this component's template
+.table-card ::ng-deep .p-datatable-table { display: block; }
 
-// ✓ correct — [_nghost-C] is always on the component's host element
-:host :deep(.p-datatable-table) { display: block; }
+// ✓ correct: [_nghost-C] is always on the component's host element
+:host ::ng-deep .p-datatable-table { display: block; }
 ```
 
 For PrimeNG overrides that must work globally, add them to `styles.scss` (no scoping).
@@ -471,10 +476,10 @@ Tables collapse to card-stack at ≤640 px. Pattern (canonical: `staff.component
 
 ```scss
 @media (max-width: 640px) {
-  :host :deep(.p-datatable-table)  { display: block; }
-  :host :deep(.p-datatable-thead)  { display: none; }
+  :host ::ng-deep .p-datatable-table  { display: block; }
+  :host ::ng-deep .p-datatable-thead  { display: none; }
 
-  :host :deep(.p-datatable-tbody > tr) {
+  :host ::ng-deep .p-datatable-tbody > tr {
     display: block;
     border: 1px solid $border-subtle;
     border-radius: $radius-md;
@@ -483,7 +488,7 @@ Tables collapse to card-stack at ≤640 px. Pattern (canonical: `staff.component
     background: $bg-surface;
   }
 
-  :host :deep(.p-datatable-tbody > tr > td) {
+  :host ::ng-deep .p-datatable-tbody > tr > td {
     display: flex;
     align-items: center;
     gap: 0.65rem;

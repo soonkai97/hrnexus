@@ -48,7 +48,7 @@ Record findings in the phase document's **Review Notes** section.
 - [ ] No commented-out code blocks left behind
 - [ ] Component files are ≤300 lines — extract if larger
 - [ ] SCSS uses design tokens (`$neon-purple`, `$bg-surface`, etc.) — no hardcoded hex values
-- [ ] PrimeNG `:deep()` rules use `:host :deep()` — not `.class-name :deep()`
+- [ ] PrimeNG overrides use `:host ::ng-deep` — never `:deep()`, and not `.class-name ::ng-deep`
 
 ## Perspective 5 — Testing
 

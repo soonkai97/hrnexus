@@ -255,10 +255,10 @@
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 0.75rem;
 }
-:host :deep(.leave-list > p-card) {
+:host ::ng-deep .leave-list > p-card {
   display: block;
 }
-:host :deep(.leave-list .p-card) {
+:host ::ng-deep .leave-list .p-card {
   height: 100%;
 }
 .leave-card {

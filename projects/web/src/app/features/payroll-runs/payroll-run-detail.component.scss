@@ -249,13 +249,13 @@
 }
 
 @media (max-width: 640px) {
-  :host :deep(.p-datatable-table) {
+  :host ::ng-deep .p-datatable-table {
     display: block;
   }
-  :host :deep(.p-datatable-thead) {
+  :host ::ng-deep .p-datatable-thead {
     display: none;
   }
-  :host :deep(.p-datatable-tbody > tr) {
+  :host ::ng-deep .p-datatable-tbody > tr {
     display: block;
     border: 1px solid $border-subtle;
     border-radius: $radius-md;
@@ -263,7 +263,7 @@
     padding: 0.25rem 0;
     background: $bg-surface;
   }
-  :host :deep(.p-datatable-tbody > tr > td) {
+  :host ::ng-deep .p-datatable-tbody > tr > td {
     display: flex;
     align-items: center;
     gap: 0.65rem;
@@ -285,8 +285,8 @@
       flex-shrink: 0;
     }
   }
-  :host :deep(.p-datatable-tbody > tr > td.num),
-  :host :deep(.p-datatable-tbody > tr > td.td-action) {
+  :host ::ng-deep .p-datatable-tbody > tr > td.num,
+  :host ::ng-deep .p-datatable-tbody > tr > td.td-action {
     text-align: left;
   }
 }

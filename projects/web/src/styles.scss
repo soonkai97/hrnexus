@@ -536,8 +536,8 @@ p-button.w-full { display: block; }
 
 // ── Responsive p-table: hide column-title spans on desktop ───────────────────
 // These spans are added manually to every <td> for the mobile stack layout.
-// Component-level :deep() rules don't reliably reach inside PrimeNG card
-// wrappers, so the hide must live here in global scope.
+// The hide lives here in global scope so every screen gets it; a screen's own
+// card layout re-enables the labels with `:host ::ng-deep`.
 .p-column-title { display: none; }
 
 // ── Table → card-list at <640px (§12 / U9) ───────────────────────────────────
@@ -554,6 +554,11 @@ p-button.w-full { display: block; }
 
   .table-card thead {
     display: none; // column headings hidden; each td carries its own label
+  }
+
+  // Without this the body still sizes like a table and each card shrinks to its content.
+  .table-card:not(.report-table-card) .p-datatable-tbody {
+    display: block;
   }
 
   .table-card tbody tr {

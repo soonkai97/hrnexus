@@ -41,13 +41,13 @@
 }
 
 @media (max-width: 640px) {
-  :host :deep(.p-datatable-table) {
+  :host ::ng-deep .p-datatable-table {
     display: block;
   }
-  :host :deep(.p-datatable-thead) {
+  :host ::ng-deep .p-datatable-thead {
     display: none;
   }
-  :host :deep(.p-datatable-tbody > tr) {
+  :host ::ng-deep .p-datatable-tbody > tr {
     display: block;
     border: 1px solid $border-subtle;
     border-radius: $radius-md;
@@ -55,7 +55,7 @@
     padding: 0.25rem 0;
     background: $bg-surface;
   }
-  :host :deep(.p-datatable-tbody > tr > td) {
+  :host ::ng-deep .p-datatable-tbody > tr > td {
     display: flex;
     align-items: center;
     gap: 0.65rem;
@@ -89,7 +89,9 @@
   flex-wrap: wrap;
   margin-bottom: 1rem;
 }
+// The global field margin is left off here: the row already spaces itself, and the margin would put the inputs above the view toggle.
 .field {
+  margin-bottom: 0;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;

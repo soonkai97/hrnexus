@@ -92,7 +92,7 @@ Then append one entry to `docs/team/HANDOFFS.md` (see `PROTOCOL.md`).
 
 **fe-designer** - Uses design tokens (`$neon-*`, `$bg-*`, CSS custom properties), no hard-coded colours or spacing, contrast AA, 44px targets, light theme only, responsive table stack pattern where tables exist.
 
-**fe-architect** - Standalone components, signals, no new `BehaviorSubject`/`Subject`, state in stores or signals, lazy routes, guards (`authGuard`, `permissionGuard`) on every new route, `ngModel` form pattern unless reactive is justified, PrimeNG overlays use `appendTo="body"`, `:host :deep()` instead of `.class :deep()`, no full-page spinner, no `environment.ts`.
+**fe-architect** - Standalone components, signals, no new `BehaviorSubject`/`Subject`, state in stores or signals, lazy routes, guards (`authGuard`, `permissionGuard`) on every new route, `ngModel` form pattern unless reactive is justified, PrimeNG overlays use `appendTo="body"`, `:host ::ng-deep` (never `:deep()`, not `.class ::ng-deep`), no full-page spinner, no `environment.ts`.
 
 **fe-framework** - `npx ng build` and unit tests pass for the touched projects; no direct edits to backend; shared code lives in shared-lib; spec file exists for every new component/service/store/guard (Rule 17 scan returns 0 gaps).
 

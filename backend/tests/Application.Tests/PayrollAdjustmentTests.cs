@@ -383,6 +383,130 @@ public class PayrollAdjustmentTests
         Assert.Contains("submit", (await DetailAsync(c, november)).AllowedActions);
     }
 
+    // ── a month that reached the cap (D2) ────────────────────────────────────────
+    // Mon-Sat: October 2026 has 27 working days, one more than the divisor of 26. Unpaid leave all month costs
+    // 3115.38, but a month never deducts more than the basic of 3000, so a change to it is worth what the month
+    // would now deduct differently, not days times a day rate.
+
+    private static DateTime Oct(int day) => new(2026, 10, day);
+
+    private static async Task<(Ctx C, E.LeaveRequest Leave)> LockedMonSatOctoberAsync(int unpaidUpTo)
+    {
+        var c = await CompanyAsync();
+        var policy = E.CompanyPolicy.Default();
+        policy.Update([1, 2, 3, 4, 5, 6], 8m, 3, 30, "capped", 14m, 26m, "admin");
+        c.Kit.Db.CompanyPolicies.Add(policy);
+        var leave = await UnpaidRangeAsync(c, Oct(1), Oct(unpaidUpTo));
+        await LockAsync(c, await Start(c, 2026, 10));
+        return (c, leave);
+    }
+
+    private static async Task<E.LeaveRequest> UnpaidRangeAsync(Ctx c, DateTime from, DateTime to)
+    {
+        var leave = E.LeaveRequest.Create(c.Alice.Id, "unpaid", from, to, null, null, 8m, null);
+        leave.Update("unpaid", from, to, null, null, 8m, null, "approved");
+        c.Kit.Db.LeaveRequests.Add(leave);
+        await c.Kit.Db.SaveChangesAsync();
+        return leave;
+    }
+
+    private static async Task ChangeLeaveAsync(Ctx c, Guid leaveId, int unpaidUpTo)
+    {
+        var leave = await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leaveId);
+        leave.Update("unpaid", Oct(1), Oct(unpaidUpTo), null, null, 8m, null, "approved");
+        await c.Kit.Db.SaveChangesAsync();
+    }
+
+    private static async Task CancelLeaveAsync(Ctx c, Guid leaveId)
+    {
+        (await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leaveId)).Cancel();
+        await c.Kit.Db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_day_taken_back_from_a_capped_month_refunds_nothing_while_the_month_still_costs_the_basic()
+    {
+        var (c, leave) = await LockedMonSatOctoberAsync(unpaidUpTo: 31);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 30);   // 26 days still cost the whole 3000
+
+        var november = await Start(c, 2026, 11);
+
+        Assert.Empty(await AdjustmentsAsync(c, november));
+    }
+
+    [Fact]
+    public async Task A_capped_month_refunds_only_what_it_would_no_longer_deduct()
+    {
+        var (c, leave) = await LockedMonSatOctoberAsync(unpaidUpTo: 31);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 29);   // 25 days cost 2884.62
+
+        var november = await Start(c, 2026, 11);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+        Assert.Equal(("refund", 2m, Day), (a.Kind, a.Days, a.Amount));
+    }
+
+    [Fact]
+    public async Task The_rest_of_a_capped_month_comes_back_in_full_after_a_first_refund()
+    {
+        var (c, leave) = await LockedMonSatOctoberAsync(unpaidUpTo: 31);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 29);
+        var november = await Start(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: true);
+        await LockAsync(c, november);
+        await CancelLeaveAsync(c, leave.Id);
+
+        var december = await Start(c, 2026, 12);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, december));
+        Assert.Equal(("refund", 3000m - Day), (a.Kind, a.Amount));
+    }
+
+    [Theory]
+    [InlineData(29, 115.38)]   // 2884.62 was deducted: only 115.38 is left below the basic
+    [InlineData(30, 0)]        // the whole basic was already deducted
+    public async Task Days_added_to_a_month_are_recovered_only_up_to_the_basic(int paidUpTo, double expected)
+    {
+        var (c, leave) = await LockedMonSatOctoberAsync(paidUpTo);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 31);
+
+        var november = await Start(c, 2026, 11);
+
+        var amounts = (await AdjustmentsAsync(c, november)).Select(a => (a.Kind, a.Amount));
+        Assert.Equal(expected == 0 ? [] : [("recovery", (decimal)expected)], amounts);
+    }
+
+    [Fact]
+    public async Task A_recovery_held_at_the_basic_is_not_refunded_for_more_than_was_taken()
+    {
+        var (c, leave) = await LockedMonSatOctoberAsync(unpaidUpTo: 29);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 31);
+        var november = await Start(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: true);
+        await LockAsync(c, november);
+        await CancelLeaveAsync(c, leave.Id);
+
+        var december = await Start(c, 2026, 12);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, december));
+        Assert.Equal(("refund", 3000m), (a.Kind, a.Amount));
+    }
+
+    [Fact]
+    public async Task Days_moved_from_one_leave_to_another_are_offered_in_full_both_ways()
+    {
+        var c = await CompanyAsync();
+        var first = await UnpaidRangeAsync(c, Oct(7), Oct(8));
+        await LockAsync(c, await Start(c, 2026, 10));
+        await CancelLeaveAsync(c, first.Id);
+        await UnpaidRangeAsync(c, Oct(12), Oct(14));
+
+        var november = await Start(c, 2026, 11);
+
+        var amounts = (await AdjustmentsAsync(c, november)).Select(a => (a.Kind, a.Amount)).OrderBy(a => a.Amount);
+        Assert.Equal([("refund", 230.77m), ("recovery", 346.15m)], amounts);
+    }
+
     // ── who and when ─────────────────────────────────────────────────────────────
 
     [Fact]

@@ -151,7 +151,8 @@ public class PayrollRun
 
     /// <summary>
     /// Replaces the corrections still waiting for a decision with the ones the leave module says are due now. Kept and
-    /// dismissed ones are the record of what was decided and stay; an unchanged proposal keeps its row.
+    /// dismissed ones are the record of what was decided and stay, except a dismissal that a new offer covers; an unchanged
+    /// proposal keeps its row.
     /// </summary>
     public void ReplaceProposals(IReadOnlyList<PayrollAdjustmentProposal> due, Guid by, DateTime now)
     {
@@ -167,6 +168,10 @@ public class PayrollRun
             else toRemove.Add(a);
         }
         if (toAdd.Count == 0 && toRemove.Count == 0) return;
+        // A new offer is measured from what was charged, so it covers what this draft dismissed before it. Leaving those rows would
+        // let one be switched again after the newer offer was answered and pass for the latest answer.
+        toRemove.AddRange(_adjustments.Where(a => a.Status == PayrollAdjustmentStatus.Dismissed
+            && toAdd.Any(p => p.SourceRunId == a.SourceRunId && p.EmployeeId == a.EmployeeId && p.LeaveId == a.LeaveId)));
         foreach (var a in toRemove) _adjustments.Remove(a);
         foreach (var p in toAdd) _adjustments.Add(PayrollAdjustment.Create(Id, p));
         RecordEdit(by, now);

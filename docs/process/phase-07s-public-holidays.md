@@ -41,7 +41,7 @@ Read from the Attorney General's Chambers online text of the Employment Act 1955
 | A3  | A holiday during annual or sick leave is replaced by another paid holiday                                                                                                                                                                                                                                     | s.60D(1B)                | Not charging that leave day is treated as the replacement. **Counsel must confirm this is enough** |
 | A4  | A monthly-rated employee has had holiday pay if the month's wages are not reduced for the holiday                                                                                                                                                                                                             | s.60D(2A)                | Approved unpaid leave does not deduct a holiday                                                    |
 | A5  | Holiday pay is lost for unauthorised absence on the working day before or after                                                                                                                                                                                                                               | s.60D(2)                 | Not automated; a manual pay item                                                                   |
-| A6  | Working on a holiday earns holiday pay plus two days' wages; s.60D(3) does not apply above RM4,000 a month except to the categories in the First Schedule (such as manual labour)                                                                                                                             | s.60D(3), First Schedule | Out of scope; hand-entered pay item, as today                                                      |
+| A6  | Working on a holiday earns holiday pay plus two days' wages; s.60D(3) does not apply above RM4,000 a month except to the categories in the First Schedule (such as manual labour)                                                                                                                             | s.60D(3), First Schedule | Not needed while the venue is closed on holidays (O2)                                              |
 | A7  | Consecutive-day leave (maternity, paternity) is not extended by a holiday inside it                                                                                                                                                                                                                           | Not stated in s.60D(1B)  | Calendar-day types ignore the calendar                                                             |
 
 ---
@@ -57,7 +57,7 @@ Read from the Attorney General's Chambers online text of the Employment Act 1955
 7. **Replacement leave is out of scope.** The three cases:
    - A holiday on a rest day: covered, by entering the observed date (A2).
    - A holiday during annual or sick leave: covered, the day is not charged (A3).
-   - A credit for working on a holiday, taken later: **not built**. It needs attendance (removed in Phase 7) and a new ledger of earned days.
+   - A credit for working on a holiday, taken later: **not built**. It needs attendance (removed in Phase 7) and a new ledger of earned days, and the venue is closed on holidays (O2), so nobody earns one.
 8. **Permissions:** `policy.manage` edits the calendar (no new key). `leave.manage` applies it to existing leave. Every signed-in user can read it.
 
 ---
@@ -148,8 +148,6 @@ Everything under Design, plus the D1 and D2 fixes.
 | A calendar edit silently rewrites balances                           | Low        | High   | 7s-a makes stored hours authoritative; only the explicit action changes them |
 | Someone adds a false holiday to gain leave                           | Low        | Med    | Two permissions (edit and apply), own leave refused, audit rows              |
 | Backend and frontend disagree                                        | Med        | Med    | One shared fixture                                                           |
-| A venue open on holidays needs staff to take or work them            | Med        | Med    | Question O2 before 7s-c1                                                     |
-| A recorded no-show on a holiday becomes impossible                   | Low        | Low    | Question O5                                                                  |
 
 ---
 
@@ -198,26 +196,26 @@ Order: a, b, c1, c2; d any time after b; e and f after c2; g last. Payroll must 
 
 ## Open questions
 
-Each has the answer the plan assumes. "Blocks" names the step that should not start without it.
+Each has the answer the plan assumes, or the answer already given. "Blocks" names the step that should not start without it.
 
 ### Owner
 
-| #   | Question                                                                                            | Assumed                                                        | Blocks  |
-| --- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------- |
-| O1  | Which state's holidays, which six besides the five fixed ones, and who enters them each year?       | One state; an administrator                                    | go-live |
-| O2  | Is the venue open on holidays? Are staff rostered to work them, and how are they compensated today? | Holidays are days off; work is paid by a hand-entered pay item | 7s-c1   |
-| O3  | Which weekday is the rest day, and is a holiday on the other non-working day moved too?             | The administrator decides and enters the observed date         | go-live |
-| O4  | When a holiday is entered late, should leave already taken be given back?                           | Yes, by the explicit action                                    | 7s-f    |
-| O5  | Must a no-show on a holiday be recordable (for a venue that opens)?                                 | No                                                             | 7s-c1   |
+| #   | Question                                                                                      | Assumed                                                | Blocks   |
+| --- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ | -------- |
+| O1  | Which state's holidays, which six besides the five fixed ones, and who enters them each year? | One state; an administrator                            | go-live  |
+| O2  | Is the venue open on holidays, with staff rostered to work them?                              | **Answered 22 Dec 2026: no, it is closed**             | answered |
+| O3  | Which weekday is the rest day, and is a holiday on the other non-working day moved too?       | The administrator decides and enters the observed date | go-live  |
+| O4  | When a holiday is entered late, should leave already taken be given back?                     | Yes, by the explicit action                            | 7s-f     |
+| O5  | Must a no-show on a holiday be recordable?                                                    | No: nobody is rostered (follows O2)                    | answered |
 
 ### Accountant
 
-| #   | Question                                                                                                                                                                                    | Assumed                                | Blocks  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------- |
-| P1  | A holiday inside approved unpaid leave: paid, also in long spells? When the whole month is unpaid and the deduction is already capped at the basic, does the holiday still have to be paid? | Paid (A4); a capped month stays capped | 7s-d    |
-| P2  | Does the divisor of 26 stay the same in months with holidays?                                                                                                                               | Yes                                    | 7s-d    |
-| P3  | Holiday work pay: is a hand-entered item enough, and does it count for EPF, SOCSO and EIS?                                                                                                  | Yes; set per pay item                  | go-live |
-| P4  | A late holiday in a paid month: refund in the next run, or ignore months already locked?                                                                                                    | Offer the refund                       | 7s-d    |
+| #   | Question                                                                                                                                                                                    | Assumed                                                                                      | Blocks |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------ |
+| P1  | A holiday inside approved unpaid leave: paid, also in long spells? When the whole month is unpaid and the deduction is already capped at the basic, does the holiday still have to be paid? | Paid (A4); a capped month stays capped                                                       | 7s-d   |
+| P2  | Does the divisor of 26 stay the same in months with holidays?                                                                                                                               | Yes                                                                                          | 7s-d   |
+| P3  | Holiday work pay: does it count for EPF, SOCSO and EIS?                                                                                                                                     | Not needed while the venue is closed on holidays; a one-off would be a hand-entered pay item | none   |
+| P4  | A late holiday in a paid month: refund in the next run, or ignore months already locked?                                                                                                    | Offer the refund                                                                             | 7s-d   |
 
 ### Counsel
 

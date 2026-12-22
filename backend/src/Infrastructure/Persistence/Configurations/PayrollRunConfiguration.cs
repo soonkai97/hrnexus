@@ -66,6 +66,7 @@ public class PayrollAdjustmentConfiguration(IFieldEncryptor encryptor) : IEntity
         b.Property(a => a.Days).HasPrecision(8, 4);
         b.Property(a => a.Amount).HasConversion(enc.Money).HasColumnType("text");
         b.Property(a => a.AppliedAmount).HasConversion(enc.NullableMoney).HasColumnType("text");
+        b.Property(a => a.FullAmount).HasConversion(enc.NullableMoney).HasColumnType("text");
         b.Property(a => a.Status).HasMaxLength(12).IsRequired();
         b.Property(a => a.DecidedAt).HasColumnType("timestamp with time zone");
         b.HasIndex(a => a.RunId);

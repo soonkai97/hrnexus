@@ -749,7 +749,7 @@ difference as a `PayrollAdjustment` (`proposed`). `payroll.manage` keeps it (a p
 **the decision is the ledger** ("charged" = days the run deducted plus kept corrections, "answered" adds dismissed ones; nothing is offered when the leave
 agrees with what was answered), so a difference is offered once. Leaving a person out deletes their adjustments in the draft. A run cannot be submitted
 while any proposal is undecided. Refunds are valued with what the run really deducted per day; recoveries with what a day of that month costs now, using
-the divisor, working week and day length that run was made with (a change of which leave types cost pay is not pinned). Adjustment deduction lines name the adjustment as their `SourceId`, so lock must ignore
+the divisor, working week and day length that run was made with (a change of which leave types cost pay is not pinned). A month never deducts more than its basic, so for a month that reached that cap the offers are priced at the day rate, go one way only and are held, together, to what the month is out by (what was taken against what it would take now); an offer held that way stores `FullAmount`, so only the days its money pays for count as charged (a refund in a month already full when locked counts its days in full). Adjustment deduction lines name the adjustment as their `SourceId`, so lock must ignore
 them when it works out cash advance repayments. A refund counts toward no EPF, SOCSO or EIS (an assumption for the accountant); lock records what a recovery really took
 (`AppliedAmount`) and the rest is offered again.
 

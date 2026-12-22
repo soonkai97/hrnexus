@@ -13,7 +13,7 @@ namespace HRNexus.Application.Payroll;
 /// deducted. A locked run is never touched; the difference is offered to the preparer in the next draft.
 ///
 /// For each person and each leave in a locked month, the days now unpaid are compared with the days that run deducted
-/// plus every difference already decided (kept or dismissed) for that leave, so a difference is offered once. A refund is
+/// plus the differences kept since, and the latest one if it was dismissed, so a difference is offered once. A refund is
 /// valued with what the run really deducted per day; a recovery with what a day of that month costs now (the salary in force
 /// that day, and the divisor the run used, so a change of company policy alone never invents money).
 ///
@@ -94,12 +94,11 @@ public static class PayrollAdjustments
                     var n = now.GetValueOrDefault(leaveId);
                     var p = paid.GetValueOrDefault(leaveId);
                     var settled = already.Where(a => a.LeaveId == leaveId).ToList();
-                    // "Charged" is what really changed the person's pay (the run's deduction plus kept corrections); "answered" adds the
-                    // differences someone dismissed. Nothing is offered when the leave now agrees with what was answered; otherwise the offer
-                    // is measured from what was charged, so a dismissed refund never lets a day be charged twice.
+                    // "Charged" is what really changed the person's pay (the run's deduction plus kept corrections). Nothing is offered when
+                    // the leave now agrees with what was answered; otherwise the offer is measured from what was charged, so a dismissed
+                    // refund never lets a day be charged twice.
                     var charged = p.Days + settled.Sum(a => a.ChargedDays);
-                    var answered = p.Days + settled.Sum(a => a.AnsweredDays);
-                    if (Math.Abs(n.Days - answered) < Tolerance) continue;
+                    if (Math.Abs(n.Days - Answered(p.Days, settled)) < Tolerance) continue;
                     var diff = n.Days - charged;
                     if (Math.Abs(diff) < Tolerance) continue;
 
@@ -116,10 +115,10 @@ public static class PayrollAdjustments
                 // Money someone already answered by dismissing it, for a leave that still looks as it did then, is not up
                 // for offer again under another leave. A recovery given up that way also stays given up when other days are
                 // cancelled, so it adds to what can be refunded (never the reverse, which could pass the basic).
-                var standing = already.Where(a => a.Status == PayrollAdjustmentStatus.Dismissed
-                    && Math.Abs(now.GetValueOrDefault(a.LeaveId).Days
-                              - paid.GetValueOrDefault(a.LeaveId).Days
-                              - already.Where(x => x.LeaveId == a.LeaveId).Sum(x => x.AnsweredDays)) < Tolerance).ToList();
+                var standing = already.GroupBy(a => a.LeaveId)
+                    .Where(g => Math.Abs(now.GetValueOrDefault(g.Key).Days - Answered(paid.GetValueOrDefault(g.Key).Days, [.. g])) < Tolerance)
+                    .Select(g => Latest([.. g])!)
+                    .Where(a => a.Status == PayrollAdjustmentStatus.Dismissed).ToList();
                 var wouldTakeNow = Math.Min(MoneyRounding.Round(costNow, RoundingRule.NearestCent), basic);
                 due.AddRange(HeldToTheCap(offers,
                     refundRoom:   taken - wouldTakeNow + standing.Where(a => !a.IsRefund).Sum(a => a.Amount)
@@ -130,6 +129,16 @@ public static class PayrollAdjustments
         }
         return due;
     }
+
+    /// <summary>
+    /// The days of one leave someone has looked at and answered: what was charged, plus the latest difference if it was
+    /// dismissed. Every offer is measured from what was charged, so a later answer already covers the earlier dismissals.
+    /// </summary>
+    private static decimal Answered(decimal paidDays, IReadOnlyList<PayrollAdjustment> settled) =>
+        paidDays + settled.Sum(a => a.ChargedDays)
+        + (Latest(settled) is { Status: PayrollAdjustmentStatus.Dismissed } dismissed ? dismissed.Days : 0m);
+
+    private static PayrollAdjustment? Latest(IReadOnlyList<PayrollAdjustment> settled) => settled.MaxBy(a => a.DecidedAt);
 
     /// <summary>
     /// Holds one person's offers for a capped month to what the month as a whole is out by. Only that direction has room:

@@ -55,9 +55,6 @@ public class PayrollAdjustment
         : Amount > 0m ? Days * Math.Min(AppliedAmount ?? Amount, Amount) / (FullAmount ?? Amount)
         : Days;
 
-    /// <summary>Days someone has looked at and answered: what was charged, plus the whole of a dismissed difference.</summary>
-    public decimal AnsweredDays => Status == PayrollAdjustmentStatus.Dismissed ? Days : ChargedDays;
-
     private PayrollAdjustment() { }
 
     internal static PayrollAdjustment Create(Guid runId, PayrollAdjustmentProposal p)

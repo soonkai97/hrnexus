@@ -681,6 +681,135 @@ public class PayrollAdjustmentTests
         Assert.Equal(("refund", Day), (a.Kind, a.Amount));
     }
 
+    // Several answers on one leave: each offer is measured from what was charged, so the latest answer covers the earlier ones.
+
+    /// <summary>Starts the run for a month once that month is over, so every answer is later than the one before it.</summary>
+    private static Task<Guid> StartAfterAsync(Ctx c, int year, int month)
+    {
+        c.Kit.Clock = new FixedClock(new DateTime(year, month, 1, 9, 0, 0, DateTimeKind.Utc).AddMonths(1));
+        return Start(c, year, month);
+    }
+
+    private static async Task AnswerAndLockAsync(Ctx c, int year, int month, bool keep)
+    {
+        var run = await StartAfterAsync(c, year, month);
+        await Decide(c, run, Assert.Single(await AdjustmentsAsync(c, run), a => a.Status == "proposed").Id, keep);
+        await LockAsync(c, run);
+    }
+
+    private static async Task<PayrollAdjustmentDto> OfferedAfterAsync(Ctx c, int year, int month) =>
+        Assert.Single(await AdjustmentsAsync(c, await StartAfterAsync(c, year, month)));
+
+    /// <summary>Mon-Fri October locked with unpaid leave from the 1st: up to the 7th is five days, the 6th four, the 5th three, the 2nd two.</summary>
+    private static async Task<(Ctx C, E.LeaveRequest Leave)> LockedWithLeaveUpToAsync(int day)
+    {
+        var c = await CompanyAsync();
+        var leave = await UnpaidRangeAsync(c, Oct(1), Oct(day));
+        await LockAsync(c, await Start(c, 2026, 10));
+        return (c, leave);
+    }
+
+    [Fact]
+    public async Task Two_dismissed_refunds_on_one_leave_do_not_hide_a_later_one()
+    {
+        var (c, leave) = await LockedWithLeaveUpToAsync(7);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 6);
+        await AnswerAndLockAsync(c, 2026, 11, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 5);
+        await AnswerAndLockAsync(c, 2026, 12, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 2);
+
+        var a = await OfferedAfterAsync(c, 2027, 1);
+
+        Assert.Equal("refund", a.Kind);
+        Assert.InRange(a.Amount, 346.14m, 346.16m);   // the three days this leave is now short of what was deducted
+    }
+
+    [Fact]
+    public async Task Two_dismissed_recoveries_on_one_leave_do_not_hide_a_later_one()
+    {
+        var (c, leave) = await LockedWithLeaveUpToAsync(2);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 5);
+        await AnswerAndLockAsync(c, 2026, 11, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 6);
+        await AnswerAndLockAsync(c, 2026, 12, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 7);
+
+        var a = await OfferedAfterAsync(c, 2027, 1);
+
+        Assert.Equal("recovery", a.Kind);
+        Assert.InRange(a.Amount, 346.14m, 346.16m);
+    }
+
+    [Fact]
+    public async Task A_dismissal_followed_by_a_kept_correction_no_longer_counts()
+    {
+        var (c, leave) = await LockedWithLeaveUpToAsync(7);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 6);
+        await AnswerAndLockAsync(c, 2026, 11, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 5);
+        await AnswerAndLockAsync(c, 2026, 12, keep: true);     // two days paid back: three are charged
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 2);
+
+        var a = await OfferedAfterAsync(c, 2027, 1);
+
+        Assert.Equal(("refund", Day), (a.Kind, a.Amount));
+    }
+
+    [Fact]
+    public async Task Two_dismissals_in_the_same_draft_do_not_hide_a_later_refund()
+    {
+        var (c, leave) = await LockedWithLeaveUpToAsync(7);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 6);
+        var run = await StartAfterAsync(c, 2026, 11);
+        await Decide(c, run, Assert.Single(await AdjustmentsAsync(c, run)).Id, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 5);
+        await Recalculate(c, run);
+        c.Kit.Clock = new FixedClock(new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc));
+        await Decide(c, run, Assert.Single(await AdjustmentsAsync(c, run), a => a.Status == "proposed").Id, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 2);
+
+        await Recalculate(c, run);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, run), a => a.Status == "proposed");
+        Assert.InRange(a.Amount, 346.14m, 346.16m);
+    }
+
+    [Fact]
+    public async Task Only_the_latest_dismissal_stands_against_another_leave_of_a_capped_month()
+    {
+        var (c, most, last) = await LockedOctoberInTwoLeavesAsync();   // 27 days: the basic of 3000 was taken
+        await ChangeLeaveAsync(c, most.Id, unpaidUpTo: 28);
+        await AnswerAndLockAsync(c, 2026, 11, keep: false);           // 115.38 offered and given up
+        await ChangeLeaveAsync(c, most.Id, unpaidUpTo: 27);
+        await AnswerAndLockAsync(c, 2026, 12, keep: false);           // 230.77 offered, which includes it
+        await CancelLeaveAsync(c, last.Id);
+
+        var a = await OfferedAfterAsync(c, 2027, 1);
+
+        // The month now costs 2653.85 and 230.77 of the difference was given up: 115.38 has not been answered.
+        Assert.Equal("refund", a.Kind);
+        Assert.InRange(a.Amount, 115.37m, 115.40m);
+    }
+
+    [Fact]
+    public async Task A_newer_offer_replaces_a_dismissed_one_so_the_old_answer_cannot_be_switched_back_on()
+    {
+        var (c, leave) = await LockedWithLeaveUpToAsync(7);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 6);
+        var run = await StartAfterAsync(c, 2026, 11);
+        var first = Assert.Single(await AdjustmentsAsync(c, run));
+        await Decide(c, run, first.Id, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 5);
+        await Recalculate(c, run);
+
+        // The two-day offer covers the dismissed day. Left on the page, that day could be switched again after the newer
+        // offer was answered, pass for the latest answer and hide a later refund.
+        var a = Assert.Single(await AdjustmentsAsync(c, run));
+        Assert.NotEqual(first.Id, a.Id);
+        Assert.Equal(("proposed", "refund"), (a.Status, a.Kind));
+    }
+
     // ── who and when ─────────────────────────────────────────────────────────────
 
     [Fact]

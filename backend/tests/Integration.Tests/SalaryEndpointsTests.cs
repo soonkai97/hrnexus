@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HRNexus.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using P = HRNexus.Domain.Constants.AppConstants.Permissions;
 
 namespace HRNexus.Integration.Tests;
 
@@ -30,14 +32,19 @@ public class SalaryEndpointsTests(PostgresFixture fx) : IAsyncLifetime
         return client;
     }
 
-    /// <summary>Hires a plain employee (no payroll permission) and returns their id.</summary>
-    private static async Task<(Guid Id, string StaffId)> HireEmployeeAsync(HttpClient admin)
+    /// <summary>Hires an employee whose role holds exactly <paramref name="keys"/> (none: a plain employee) and returns their id.</summary>
+    private async Task<(Guid Id, string StaffId)> HireEmployeeAsync(HttpClient admin, params string[] keys)
     {
-        // A fresh custom role: it carries no permissions, so the person has no payroll access.
+        // A fresh custom role, so the person has no payroll access beyond the keys asked for.
         var jobName = $"SALJOB{Guid.NewGuid():N}"[..12].ToUpperInvariant();
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/staff/roles", new { name = jobName })).StatusCode);
         var roles = JsonDocument.Parse(await admin.GetStringAsync("/api/staff/roles")).RootElement;
         var employeeRole = roles.EnumerateArray().First(r => r.GetProperty("name").GetString() == jobName).GetProperty("id").GetGuid();
+        await using (var db = fx.NewDb())
+        {
+            db.RolePermissions.AddRange(keys.Select(k => RolePermission.Create(employeeRole, k)));
+            await db.SaveChangesAsync();
+        }
         var staffId = $"SAL{Guid.NewGuid():N}"[..10].ToUpperInvariant();
         var create = await admin.PostAsJsonAsync("/api/staff", new
         {
@@ -73,6 +80,36 @@ public class SalaryEndpointsTests(PostgresFixture fx) : IAsyncLifetime
         // The ordinary staff detail never carries salary: it stays masked for everyone without payroll.view.
         var detail = await admin.GetStringAsync($"/api/staff/{id}");
         Assert.DoesNotContain("basicSalary", detail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// WHY: the endpoint policy answers from a permission cache (a few minutes) that deactivation does not clear, so a
+    /// person who was just switched off could still read and change pay with the session they already had.
+    /// </summary>
+    [Fact]
+    public async Task AHolderWhoIsDeactivated_IsRefusedAtOnce_OnEverySalaryAndEmploymentRoute()
+    {
+        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.8.5");
+        var (id, _) = await HireEmployeeAsync(admin);
+        var (holderId, holderStaffId) = await HireEmployeeAsync(admin, P.PayrollView, P.PayrollManage);
+        var holder = await LoginAsync(holderStaffId, "Test@1234", "10.0.8.6");
+        Assert.Equal(HttpStatusCode.OK, (await holder.GetAsync($"/api/staff/{id}/salary")).StatusCode);   // fills the cache
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PatchAsync($"/api/staff/{holderId}/deactivate", null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await holder.GetAsync($"/api/staff/{id}/salary")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await holder.PostAsJsonAsync($"/api/staff/{id}/salary", new
+        {
+            basicSalary = 9999m, payFrequency = "monthly", effectiveFrom = "2026-02-01",
+        })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await holder.PutAsJsonAsync($"/api/staff/{id}/employment", new
+        {
+            citizenshipStatus = "citizen", startDate = "2026-01-01",
+        })).StatusCode);
+
+        var after = JsonDocument.Parse(await admin.GetStringAsync($"/api/staff/{id}/salary")).RootElement;
+        Assert.Equal(0, after.GetProperty("history").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("employment").GetProperty("startDate").ValueKind);
     }
 
     [Fact]

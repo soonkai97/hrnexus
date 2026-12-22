@@ -511,6 +511,9 @@ namespace HRNexus.Infrastructure.Migrations
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("FullAmount")
+                        .HasColumnType("text");
+
                     b.Property<Guid>("LeaveId")
                         .HasColumnType("uuid");
 

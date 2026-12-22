@@ -19,7 +19,7 @@ namespace HRNexus.Application.Payroll;
 ///
 /// A month never deducts more than its basic pay. Where a month reached that cap, days are no longer worth a day rate each:
 /// offers go one way only and are held, together, to the difference between what has been taken and what the month would
-/// take now. A recovery held that way counts only the days its money pays for (<see cref="PayrollAdjustment.FullAmount"/>).
+/// take now. An offer held that way counts only the days its money pays for (<see cref="PayrollAdjustment.FullAmount"/>).
 /// </summary>
 public static class PayrollAdjustments
 {
@@ -84,7 +84,9 @@ public static class PayrollAdjustments
                 var taken = paidTotal + already.Where(a => a.Status == PayrollAdjustmentStatus.Kept)
                     .Sum(a => a.IsRefund ? -a.Amount : a.AppliedAmount ?? a.Amount);
                 var costNow = now.Values.Sum(n => n.Cost);
-                var capped = basic > 0m && (paidTotal >= basic || taken >= basic || costNow >= basic);
+                var fullWhenLocked = basic > 0m && paidTotal >= basic;
+                // Once an offer for the month has been held, its days and its money stay apart: keep measuring by the money.
+                var capped = basic > 0m && (fullWhenLocked || taken >= basic || costNow >= basic || already.Any(a => a.FullAmount != null));
                 var offers = new List<PayrollAdjustmentProposal>();
 
                 foreach (var leaveId in now.Keys.Union(paid.Keys).Union(already.Select(a => a.LeaveId)))
@@ -112,15 +114,18 @@ public static class PayrollAdjustments
                 if (!capped) { due.AddRange(offers); continue; }
 
                 // Money someone already answered by dismissing it, for a leave that still looks as it did then, is not up
-                // for offer again under another leave.
+                // for offer again under another leave. A recovery given up that way also stays given up when other days are
+                // cancelled, so it adds to what can be refunded (never the reverse, which could pass the basic).
                 var standing = already.Where(a => a.Status == PayrollAdjustmentStatus.Dismissed
                     && Math.Abs(now.GetValueOrDefault(a.LeaveId).Days
                               - paid.GetValueOrDefault(a.LeaveId).Days
                               - already.Where(x => x.LeaveId == a.LeaveId).Sum(x => x.AnsweredDays)) < Tolerance).ToList();
                 var wouldTakeNow = Math.Min(MoneyRounding.Round(costNow, RoundingRule.NearestCent), basic);
                 due.AddRange(HeldToTheCap(offers,
-                    refundRoom:   taken - wouldTakeNow - standing.Where(a => a.IsRefund).Sum(a => a.Amount),
-                    recoveryRoom: wouldTakeNow - taken - standing.Where(a => !a.IsRefund).Sum(a => a.Amount)));
+                    refundRoom:   taken - wouldTakeNow + standing.Where(a => !a.IsRefund).Sum(a => a.Amount)
+                                                      - standing.Where(a => a.IsRefund).Sum(a => a.Amount),
+                    recoveryRoom: wouldTakeNow - taken - standing.Where(a => !a.IsRefund).Sum(a => a.Amount),
+                    fullWhenLocked));
             }
         }
         return due;
@@ -131,7 +136,7 @@ public static class PayrollAdjustments
     /// a refund and a recovery offered side by side could be answered one way only, taking more than the basic.
     /// </summary>
     private static IEnumerable<PayrollAdjustmentProposal> HeldToTheCap(IReadOnlyList<PayrollAdjustmentProposal> offers,
-        decimal refundRoom, decimal recoveryRoom)
+        decimal refundRoom, decimal recoveryRoom, bool fullWhenLocked)
     {
         foreach (var offer in offers)
         {
@@ -139,8 +144,10 @@ public static class PayrollAdjustments
             var amount = Math.Min(offer.Amount, refund ? refundRoom : recoveryRoom);
             if (amount <= 0m) continue;
             if (refund) refundRoom -= amount; else recoveryRoom -= amount;
-            // A cent of rounding is not a holding.
-            yield return offer with { Amount = amount, FullAmount = !refund && offer.Amount - amount > 0.01m ? offer.Amount : null };
+            // A cent of rounding is not a holding. In a month already full when locked, the days past the basic were never
+            // paid for, so giving them back in full is what brings the days and the money together again.
+            var held = offer.Amount - amount > 0.01m && !(refund && fullWhenLocked);
+            yield return offer with { Amount = amount, FullAmount = held ? offer.Amount : null };
         }
     }
 

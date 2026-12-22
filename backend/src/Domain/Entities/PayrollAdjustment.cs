@@ -15,7 +15,7 @@ public static class PayrollAdjustmentStatus
 /// <param name="LeaveId">The leave request the difference comes from (empty when the old line named none).</param>
 /// <param name="Days">Positive: more unpaid days than were deducted (a recovery). Negative: fewer (a refund).</param>
 /// <param name="Amount">Always positive: what the correction is worth.</param>
-/// <param name="FullAmount">For a recovery held down at the month's basic, what its days are worth; otherwise null.</param>
+/// <param name="FullAmount">For an offer held down at the month's basic, what its days are worth; otherwise null.</param>
 public sealed record PayrollAdjustmentProposal(Guid SourceRunId, int SourceYear, int SourceMonth, Guid EmployeeId, Guid LeaveId, decimal Days, decimal Amount,
     decimal? FullAmount = null);
 
@@ -42,17 +42,17 @@ public class PayrollAdjustment
     public decimal?  AppliedAmount { get; private set; }
 
     /// <summary>
-    /// What the days of a recovery are worth when the offer was held down at the month's basic (null when it was not),
+    /// What the days of a correction are worth when the offer was held down at the month's basic (null when it was not),
     /// so that only the days its money pays for count as charged. Encrypted at rest.
     /// </summary>
     public decimal?  FullAmount { get; private set; }
 
     public bool IsRefund => Days < 0m;
 
-    /// <summary>Days of the difference that really changed what the person was paid: a kept refund in full, a kept recovery by the share of its days' worth that was taken.</summary>
+    /// <summary>Days of the difference that really changed what the person was paid: the share of the days' worth that was paid back or taken.</summary>
     public decimal ChargedDays =>
         Status != PayrollAdjustmentStatus.Kept ? 0m
-        : Days > 0m && Amount > 0m ? Days * Math.Min(AppliedAmount ?? Amount, Amount) / (FullAmount ?? Amount)
+        : Amount > 0m ? Days * Math.Min(AppliedAmount ?? Amount, Amount) / (FullAmount ?? Amount)
         : Days;
 
     /// <summary>Days someone has looked at and answered: what was charged, plus the whole of a dismissed difference.</summary>

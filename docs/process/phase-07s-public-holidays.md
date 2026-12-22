@@ -100,7 +100,7 @@ A pending or approved request of a working-day type is **out of step** when its 
 
 - `PayrollRunInputs` loads the year's holidays into `MonthContext`; `UnpaidDays` skips them for working-day types. Proration (calendar days), the divisor, `PayrollCalculator` and `payroll-calculator.json` do not change.
 - A single day's fraction is its stored hours over its **stored** day length. A single-day leave whose `SkippedHolidays` holds its date, while the calendar no longer does, is counted from its times on the stored basis, not from the stored 0h.
-- D2 (done): for one person and month, refunds (including those already decided) are at most what the run deducted minus what the month would deduct now with the cap applied.
+- D2 (done): for one person and month, refunds (including those already decided) are at most what the run deducted minus what the month would deduct now with the cap applied. Known gap, favouring the employee: in a month capped at its basic, when two leaves each lose a day and only one refund is offered, adding the day back to the other leave offers no recovery; recording it as a new leave works.
 - A draft picks up a calendar change when recalculated. A submitted or approved run is not recalculated (the same as a late leave change).
 - **Locked months:** `PayrollAdjustments.DueAsync` pins the run's divisor, working week and day length, but not the calendar. A holiday added after lock therefore appears as a refund for the preparer to keep or dismiss, and a removed one as a recovery. This follows the existing precedent for leave types; the alternative (pin the holiday dates on the run) is question P4.
 - A person with unpaid leave in a year with no saved calendar gets a non-blocking `no-holiday-calendar` warning.

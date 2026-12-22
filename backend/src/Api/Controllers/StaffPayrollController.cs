@@ -64,7 +64,7 @@ public class StaffPayrollController(IMediator mediator, ICurrentUserService curr
     [Authorize(Policy = AppConstants.Permissions.PolicyPrefix + AppConstants.Permissions.PayrollView)]
     public async Task<IActionResult> GetSalary(Guid id, CancellationToken ct)
     {
-        try { return Ok(await mediator.Send(new GetSalaryQuery(id), ct)); }
+        try { return Ok(await mediator.Send(new GetSalaryQuery(id, Actor().Id), ct)); }
         catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
     }
 
@@ -76,7 +76,7 @@ public class StaffPayrollController(IMediator mediator, ICurrentUserService curr
         {
             var profileId = await mediator.Send(new AddSalaryProfileCommand(
                 id, body.BasicSalary, body.PayFrequency, body.EffectiveFrom,
-                body.BankName, body.BankAccount, body.BankHolder), ct);
+                body.BankName, body.BankAccount, body.BankHolder, Actor()), ct);
             return Created($"api/staff/{id}/salary", new { id = profileId });
         }
         catch (KeyNotFoundException ex)      { return NotFound(new { error = ex.Message }); }
@@ -90,7 +90,7 @@ public class StaffPayrollController(IMediator mediator, ICurrentUserService curr
     {
         try
         {
-            await mediator.Send(new SetEmploymentDetailsCommand(id, body.CitizenshipStatus, body.StartDate, body.EndDate), ct);
+            await mediator.Send(new SetEmploymentDetailsCommand(id, body.CitizenshipStatus, body.StartDate, body.EndDate, Actor()), ct);
             return NoContent();
         }
         catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }

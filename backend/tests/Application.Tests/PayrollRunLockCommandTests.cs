@@ -118,7 +118,7 @@ public class PayrollRunLockCommandTests
 
     private static Task AddSalary(Ctx c, string effectiveFrom, string account = "9999000011") =>
         new AddSalaryProfileCommandHandler(c.Kit.Db, c.Kit.Audit, new Someone()).Handle(
-            new AddSalaryProfileCommand(c.Alice.Id, 3000m, "monthly", DateOnly.Parse(effectiveFrom), "Maybank", account, "Alice"), CancellationToken.None);
+            new AddSalaryProfileCommand(c.Alice.Id, 3000m, "monthly", DateOnly.Parse(effectiveFrom), "Maybank", account, "Alice", c.P), CancellationToken.None);
 
     /// <summary>
     /// WHY: the bank file pays the account on the person's latest salary row on or before the month's last day, read when the

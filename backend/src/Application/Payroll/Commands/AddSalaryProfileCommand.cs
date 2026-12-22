@@ -1,5 +1,6 @@
 using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Application.Payroll.Commands.Run;
 using HRNexus.Domain.Constants;
 using HRNexus.Domain.Entities;
 using MediatR;
@@ -15,7 +16,8 @@ public record AddSalaryProfileCommand(
     DateOnly EffectiveFrom,
     string?  BankName,
     string?  BankAccount,
-    string?  BankHolder) : IRequest<Guid>;
+    string?  BankHolder,
+    PayrollActor By) : IRequest<Guid>;
 
 public class AddSalaryProfileCommandHandler(IAppDbContext db, IAuditService audit, ICurrentUserService currentUser)
     : IRequestHandler<AddSalaryProfileCommand, Guid>
@@ -39,6 +41,7 @@ public class AddSalaryProfileCommandHandler(IAppDbContext db, IAuditService audi
         // the payee after the approver looked (the approver never sees account numbers).
         return await SerializableWork.RunAsync(db, async c =>
         {
+            await PayrollRunWork.RequirePreparerAsync(db, req.By, c);
             if (!await db.Staff.AnyAsync(s => s.Id == req.EmployeeId, c))
                 throw new KeyNotFoundException($"Staff {req.EmployeeId} not found.");
             if (await db.SalaryProfiles.AnyAsync(p => p.EmployeeId == req.EmployeeId && p.EffectiveFrom == req.EffectiveFrom, c))

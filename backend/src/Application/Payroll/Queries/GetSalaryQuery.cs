@@ -1,4 +1,5 @@
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Domain.Constants;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,13 +15,15 @@ public record EmploymentDto(string? CitizenshipStatus, DateOnly? StartDate, Date
 /// <param name="Employment">Citizenship status and employment dates (what payroll needs to prorate).</param>
 public record SalaryDto(SalaryProfileDto? Current, List<SalaryProfileDto> History, EmploymentDto Employment);
 
-/// <summary>A person's pay history and employment details. Callers must hold payroll.view (enforced at the endpoint).</summary>
-public record GetSalaryQuery(Guid EmployeeId) : IRequest<SalaryDto>;
+/// <summary>A person's pay history and employment details. The caller needs payroll.view, checked at the endpoint and again in the database.</summary>
+public record GetSalaryQuery(Guid EmployeeId, Guid By) : IRequest<SalaryDto>;
 
 public class GetSalaryQueryHandler(IAppDbContext db, IDateTimeProvider dt) : IRequestHandler<GetSalaryQuery, SalaryDto>
 {
     public async Task<SalaryDto> Handle(GetSalaryQuery req, CancellationToken ct)
     {
+        await PayrollAccess.RequireAsync(db, AppConstants.Permissions.PayrollView, req.By, ct);
+
         var employment = await db.Staff.Where(s => s.Id == req.EmployeeId)
             .Select(s => new EmploymentDto(s.CitizenshipStatus, s.EmploymentStartDate, s.EmploymentEndDate))
             .FirstOrDefaultAsync(ct)

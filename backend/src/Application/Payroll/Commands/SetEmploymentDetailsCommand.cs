@@ -1,4 +1,5 @@
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Application.Payroll.Commands.Run;
 using HRNexus.Domain.Constants;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -6,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HRNexus.Application.Payroll.Commands;
 
 /// <summary>Sets what payroll needs from the staff record: statutory class (citizenship) and employment dates (proration).</summary>
-public record SetEmploymentDetailsCommand(Guid EmployeeId, string CitizenshipStatus, DateOnly StartDate, DateOnly? EndDate) : IRequest;
+public record SetEmploymentDetailsCommand(Guid EmployeeId, string CitizenshipStatus, DateOnly StartDate, DateOnly? EndDate, PayrollActor By) : IRequest;
 
 public class SetEmploymentDetailsCommandHandler(IAppDbContext db, IAuditService audit)
     : IRequestHandler<SetEmploymentDetailsCommand>
@@ -19,6 +20,7 @@ public class SetEmploymentDetailsCommandHandler(IAppDbContext db, IAuditService 
         if (req.EndDate is { } end && end < req.StartDate)
             throw new ArgumentException("The employment end date cannot be before the start date.");
 
+        await PayrollRunWork.RequirePreparerAsync(db, req.By, ct);
         var staff = await db.Staff.FirstOrDefaultAsync(s => s.Id == req.EmployeeId, ct)
             ?? throw new KeyNotFoundException($"Staff {req.EmployeeId} not found.");
 

@@ -162,7 +162,7 @@ public class PayrollRun
         foreach (var a in open)
         {
             var same = toAdd.FindIndex(p => p.SourceRunId == a.SourceRunId && p.EmployeeId == a.EmployeeId && p.LeaveId == a.LeaveId
-                                         && p.Days == a.Days && p.Amount == a.Amount);
+                                         && p.Days == a.Days && p.Amount == a.Amount && p.FullAmount == a.FullAmount);
             if (same >= 0) toAdd.RemoveAt(same);
             else toRemove.Add(a);
         }

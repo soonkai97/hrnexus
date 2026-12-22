@@ -18,7 +18,8 @@ namespace HRNexus.Application.Payroll;
 /// that day, and the divisor the run used, so a change of company policy alone never invents money).
 ///
 /// A month never deducts more than its basic pay. Where a month reached that cap, days are no longer worth a day rate each:
-/// all the offers for it together are held to the difference between what has been taken and what the month would take now.
+/// offers go one way only and are held, together, to the difference between what has been taken and what the month would
+/// take now. A recovery held that way counts only the days its money pays for (<see cref="PayrollAdjustment.FullAmount"/>).
 /// </summary>
 public static class PayrollAdjustments
 {
@@ -39,7 +40,6 @@ public static class PayrollAdjustments
         var target = year * 12 + month;
         var sources = await db.PayrollRuns.AsNoTracking()
             .Include(r => r.Lines).ThenInclude(l => l.UnpaidDays)
-            .Include(r => r.Lines).ThenInclude(l => l.Items)
             .Where(r => r.State == PayrollRunState.Locked
                      && r.Year * 12 + r.Month < target
                      && r.Year * 12 + r.Month >= target - AppConstants.Payroll.AdjustmentLookbackMonths)
@@ -48,6 +48,11 @@ public static class PayrollAdjustments
         if (sources.Count == 0) return [];
 
         var sourceIds = sources.Select(s => s.Id).ToList();
+        // The basic each line paid, read on its own: joined to the unpaid days it would multiply the rows.
+        var basics = await db.PayrollRuns.AsNoTracking().Where(r => sourceIds.Contains(r.Id))
+            .SelectMany(r => r.Lines).SelectMany(l => l.Items).Where(i => i.Type == "basic")
+            .ToListAsync(ct);
+        var basicByLine = basics.GroupBy(i => i.LineId).ToDictionary(g => g.Key, g => g.Sum(i => i.Amount));
         var decided = await db.PayrollRuns.AsNoTracking().SelectMany(r => r.Adjustments)
             .Where(a => sourceIds.Contains(a.SourceRunId) && a.Status != PayrollAdjustmentStatus.Proposed)
             .ToListAsync(ct);
@@ -74,7 +79,7 @@ public static class PayrollAdjustments
                           Cost: g.Sum(d => PayrollRunCalculator.RawCost(new UnpaidDayDraft(d.Date, d.Days, g.Key), built.Input))));
                 var already = decided.Where(a => a.SourceRunId == source.Id && a.EmployeeId == line.EmployeeId).ToList();
 
-                var basic = line.Items.Where(i => i.Type == "basic").Sum(i => i.Amount);
+                var basic = basicByLine.GetValueOrDefault(line.Id);
                 var paidTotal = paid.Values.Sum(p => p.Amount);
                 var taken = paidTotal + already.Where(a => a.Status == PayrollAdjustmentStatus.Kept)
                     .Sum(a => a.IsRefund ? -a.Amount : a.AppliedAmount ?? a.Amount);
@@ -104,29 +109,38 @@ public static class PayrollAdjustments
                     offers.Add(new PayrollAdjustmentProposal(source.Id, source.Year, source.Month, line.EmployeeId, leaveId, diff, amount));
                 }
 
-                due.AddRange(capped
-                    ? HeldToTheCap(offers, taken, Math.Min(MoneyRounding.Round(costNow, RoundingRule.NearestCent), basic))
-                    : offers);
+                if (!capped) { due.AddRange(offers); continue; }
+
+                // Money someone already answered by dismissing it, for a leave that still looks as it did then, is not up
+                // for offer again under another leave.
+                var standing = already.Where(a => a.Status == PayrollAdjustmentStatus.Dismissed
+                    && Math.Abs(now.GetValueOrDefault(a.LeaveId).Days
+                              - paid.GetValueOrDefault(a.LeaveId).Days
+                              - already.Where(x => x.LeaveId == a.LeaveId).Sum(x => x.AnsweredDays)) < Tolerance).ToList();
+                var wouldTakeNow = Math.Min(MoneyRounding.Round(costNow, RoundingRule.NearestCent), basic);
+                due.AddRange(HeldToTheCap(offers,
+                    refundRoom:   taken - wouldTakeNow - standing.Where(a => a.IsRefund).Sum(a => a.Amount),
+                    recoveryRoom: wouldTakeNow - taken - standing.Where(a => !a.IsRefund).Sum(a => a.Amount)));
             }
         }
         return due;
     }
 
     /// <summary>
-    /// Holds one person's offers for a capped month to what the month as a whole is out by: refunds no more than was taken
-    /// above what it would take now, recoveries no more than it is short, each allowing for the offers the other way.
+    /// Holds one person's offers for a capped month to what the month as a whole is out by. Only that direction has room:
+    /// a refund and a recovery offered side by side could be answered one way only, taking more than the basic.
     /// </summary>
     private static IEnumerable<PayrollAdjustmentProposal> HeldToTheCap(IReadOnlyList<PayrollAdjustmentProposal> offers,
-        decimal taken, decimal wouldTakeNow)
+        decimal refundRoom, decimal recoveryRoom)
     {
-        var refundRoom = taken - wouldTakeNow + offers.Where(o => o.Days > 0m).Sum(o => o.Amount);
-        var recoveryRoom = wouldTakeNow - taken + offers.Where(o => o.Days < 0m).Sum(o => o.Amount);
         foreach (var offer in offers)
         {
-            var amount = Math.Min(offer.Amount, offer.Days < 0m ? refundRoom : recoveryRoom);
+            var refund = offer.Days < 0m;
+            var amount = Math.Min(offer.Amount, refund ? refundRoom : recoveryRoom);
             if (amount <= 0m) continue;
-            if (offer.Days < 0m) refundRoom -= amount; else recoveryRoom -= amount;
-            yield return offer with { Amount = amount };
+            if (refund) refundRoom -= amount; else recoveryRoom -= amount;
+            // A cent of rounding is not a holding.
+            yield return offer with { Amount = amount, FullAmount = !refund && offer.Amount - amount > 0.01m ? offer.Amount : null };
         }
     }
 

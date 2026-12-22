@@ -375,5 +375,92 @@
       "year": 2027,
       "hours": 24
     }
+  ],
+  "_comment_storedInYear": "Phase 7s-a. The split of STORED hours; schedule is the basis they were counted with. Backend only: leaveHoursInYear() takes no stored values.",
+  "storedInYear": [
+    {
+      "name": "stored hours inside one year are used as they are",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5, 6],
+        "hours": 8
+      },
+      "start": "2026-06-01",
+      "end": "2026-06-07",
+      "storedHours": 40,
+      "year": 2026,
+      "hours": 40
+    },
+    {
+      "name": "across New Year, old year takes its days of the basis",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "start": "2026-12-28",
+      "end": "2027-01-02",
+      "storedHours": 40,
+      "year": 2026,
+      "hours": 32
+    },
+    {
+      "name": "across New Year, new year takes the rest",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "start": "2026-12-28",
+      "end": "2027-01-02",
+      "storedHours": 40,
+      "year": 2027,
+      "hours": 8
+    },
+    {
+      "name": "across New Year, fewer stored hours than the old year's days",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "start": "2026-12-28",
+      "end": "2027-01-02",
+      "storedHours": 24,
+      "year": 2026,
+      "hours": 24
+    },
+    {
+      "name": "across New Year, nothing left for the new year",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "start": "2026-12-28",
+      "end": "2027-01-02",
+      "storedHours": 24,
+      "year": 2027,
+      "hours": 0
+    },
+    {
+      "name": "across New Year, more stored hours than the basis counts: the new year takes the rest",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "start": "2026-12-28",
+      "end": "2027-01-02",
+      "storedHours": 48,
+      "year": 2027,
+      "hours": 16
+    },
+    {
+      "name": "across New Year, a year the leave does not touch",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "start": "2026-12-28",
+      "end": "2027-01-02",
+      "storedHours": 40,
+      "year": 2028,
+      "hours": 0
+    }
   ]
 }

@@ -43,6 +43,7 @@ public class LeaveHoursCalculatorTests
     public static TheoryData<string> InYearCases() => Names("hoursInYear");
     public static TheoryData<string> ScheduledCases() => Names("scheduled");
     public static TheoryData<string> ScheduledInYearCases() => Names("scheduledInYear");
+    public static TheoryData<string> StoredInYearCases() => Names("storedInYear");
 
     private static void AssertCalculate(JsonElement c)
     {
@@ -90,6 +91,18 @@ public class LeaveHoursCalculatorTests
     [MemberData(nameof(ScheduledInYearCases))]
     public void HoursInYear_FollowsTheCompanyScheduleVectors(string name) =>
         AssertInYear(Fixture().GetProperty("scheduledInYear").EnumerateArray().Single(x => x.GetProperty("name").GetString() == name));
+
+    /// <summary>"schedule" here is the basis the stored hours were counted with, not today's policy.</summary>
+    [Theory]
+    [MemberData(nameof(StoredInYearCases))]
+    public void HoursInYear_SplitsTheStoredHours(string name)
+    {
+        var c = Fixture().GetProperty("storedInYear").EnumerateArray().Single(x => x.GetProperty("name").GetString() == name);
+
+        Assert.Equal(c.GetProperty("hours").GetDecimal(),
+            LeaveHoursCalculator.HoursInYear(Date(Str(c, "start")!), Date(Str(c, "end")!),
+                c.GetProperty("storedHours").GetDecimal(), c.GetProperty("year").GetInt32(), ScheduleOf(c)));
+    }
 
     [Fact]
     public void HoursInYear_ForALegacyRowWithoutStoredHours_FallsBackToTheWorkingDayRule()

@@ -810,8 +810,9 @@ rules the product shipped with: Mon-Fri, 8h, 3 days' notice, 30-day cap, capped 
   default Mon-Fri 8h), and the two leave pages and their calendars follow it. The **Company Policy** page (`/policy`,
   `policy.manage`, Setup group) edits it with a live example; a 409 asks the administrator to reload instead of overwriting.
   The E2E policy spec changes the global policy, so it restores what it found.
-- **Policy changes are not retroactive:** stored leave `Hours` stay authoritative. Only the year split of an old
-  multi-day leave that crosses New Year reads the current schedule.
+- **Policy changes are not retroactive:** stored leave `Hours` stay authoritative, in balances too, and each request
+  keeps the schedule they were counted with (see Leave rules), so the year split of a leave that crosses New Year does
+  not move either.
 - **Carry-over** (`CarryOverLeaveEntitlementCommand(FromYear, ToYear)`) follows the policy; it takes no cap argument.
 - Tests that book a single day must use a day that is a working day under the schedule they set up.
 
@@ -849,8 +850,9 @@ definition and asks it (a guard test in `LeaveTypesBehaviourTests` fails if one 
   `AutoApprove` (only with a pool), notice (`AdvanceNoticeFromPolicy` or `AdvanceNoticeDays`), `DeductsPay`, `AdminOnly`,
   `CountsCalendarDays`, `Sensitive`. `sick` and `no-show` are locked **system types** (behaviour fixed, never deactivated).
   `Pool` and `CountsCalendarDays` are locked once a type has leave; a type with leave is deactivated, never removed.
-- **Hours:** every place that turns dates into hours (apply, the three balance queries, carry-over, the frontend preview)
-  uses `type.ScheduleFor(company)` (all seven days for a calendar-day type). Calendar-day vectors are in
+- **Hours:** every place that turns dates into hours (apply and the frontend preview) uses `type.ScheduleFor(company)`
+  (all seven days for a calendar-day type); balances, the balance check and carry-over read the stored hours and the
+  schedule they were counted with. Calendar-day vectors are in
   `tests/fixtures/leave-hours.json` and asserted by both stacks (98 days = 784h).
 - **Privacy:** a `Sensitive` type is never named in a notification, push body, withdrawal or auto-reject message
   (`LeaveCatalog.Phrase(key)` says "leave"). The new health and family types are sensitive by default.
@@ -888,9 +890,17 @@ Rules the leave handlers enforce; each has a test in `LeaveFixesTests` (`docs/pr
   The `hours` in a request body is ignored. The frontend mirrors the rule in `leaveHours()` (shared-lib); both
   are tested against `tests/fixtures/leave-hours.json`, so change the rule and the fixture together. Leave
   longer than the policy's limit (default 30 days) is refused. Public holidays are not modelled yet (Phase 8).
-- **Charged per year** (`LeaveHoursCalculator.HoursInYear`): a leave across 31 Dec / 1 Jan is charged to each
-  year by the working days that fall in it, in the apply-time balance check (every touched year needs an
-  entitlement), balances, the summary and carry-over. Tests that book a single day must use a weekday.
+- **Stored hours are what a leave costs** (Phase 7s-a): `LeaveRequest.CountedDaysMask` and `CountedDayHours` keep the
+  days and day length `Hours` was counted with (all seven days for a calendar-day type). `UpsertLeaveCommand` records them
+  whenever it calculates hours; status-only edits and bulk actions keep them. Balances, the balance check and carry-over
+  never recount stored leave by today's policy (`LeaveBalanceCalculator.HoursInYear`). A type with its own yearly
+  `AllowanceDays` is balanced in **days**: stored hours over the stored day length, valued at today's day length like the
+  allowance, so a day-length change moves neither days used nor days left (the leave list still shows the stored hours).
+- **Charged per year** (`LeaveHoursCalculator.HoursInYear`): a leave inside one year is charged its stored hours. Across
+  31 Dec / 1 Jan the earlier year takes its working days of the **stored** basis (at most the stored hours) and the later
+  year takes the rest, so the two add up; this holds in the apply-time balance check (every year with a share needs an
+  entitlement), balances, the summary and carry-over. A row without a basis uses today's schedule, and a row without
+  hours is counted from its dates. Tests that book a single day must use a weekday.
 - **Edits** (`UpsertLeaveCommand`): an update must name the leave's real owner (a different `employeeId` is a
   400), so the balance and overlap checks always run on the right person. `rejected` and `cancelled` leave is
   immutable. Leave that has **ended** keeps its dates, times and type; only its status can change, or it can

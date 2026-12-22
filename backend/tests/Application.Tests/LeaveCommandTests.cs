@@ -60,6 +60,10 @@ public class LeaveCommandTests
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    // A booking made from the real clock can fall wholly on a weekend, or run into a year with no entitlement,
+    // depending on the day the suite runs. Tests that need a chargeable booking use this date instead.
+    private static readonly DateTime FixedMonday = new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
     /// <summary>Leave is charged by working days, so single-day tests must not land on a weekend.</summary>
     private static DateTime Weekday(DateTime d)
     {
@@ -285,18 +289,18 @@ public class LeaveCommandTests
         await using var db = CreateDb();
         var staff = await MakeStaff(db);
         // Set entitlement to 2 hours only
-        var ent = E.LeaveEntitlement.Create(staff.Id, DateTime.UtcNow.Year, annualHours: 2m, sickHours: 14m);
+        var ent = E.LeaveEntitlement.Create(staff.Id, FixedMonday.Year, annualHours: 2m, sickHours: 14m);
         db.Staff.Add(staff);
         db.LeaveEntitlements.Add(ent);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var dt = new StubDateTimeProvider();
+        var dt = new StubDateTimeProvider(FixedMonday);
         var handler = new UpsertLeaveCommandHandler(db, new NullNotificationHub(),
             new NullPushSvc(), new NullAuditService(), dt);
 
         // Request 5 hours (exceeds 2h entitlement) — use start ≥ 3 days to pass advance-notice rule
-        var start = DateTime.UtcNow.AddDays(5);
+        var start = FixedMonday.AddDays(7);
         var cmd = new UpsertLeaveCommand(null, staff.Id, "annual",
             start, start.AddDays(1), null, null, 5m, null, "pending");
 
@@ -383,7 +387,7 @@ public class LeaveCommandTests
     {
         await using var db = CreateDb();
         var staff = await MakeStaff(db);
-        var start = DateTime.UtcNow.AddDays(5);
+        var start = FixedMonday.AddDays(7);
         var leave = E.LeaveRequest.Create(staff.Id, "annual", start, start.AddDays(1), null, null, 8m, null);
         // Entitlement required — handler checks balance before the FindAsync lookup
         var ent = E.LeaveEntitlement.Create(staff.Id, start.Year, annualHours: 40m, sickHours: 40m);
@@ -393,7 +397,7 @@ public class LeaveCommandTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var dt = new StubDateTimeProvider();
+        var dt = new StubDateTimeProvider(FixedMonday);
         var handler = new UpsertLeaveCommandHandler(db, new NullNotificationHub(),
             new NullPushSvc(), new NullAuditService(), dt);
 
@@ -415,14 +419,14 @@ public class LeaveCommandTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var dt = new StubDateTimeProvider();
+        var dt = new StubDateTimeProvider(FixedMonday);
         var handler = new UpsertLeaveCommandHandler(db, new NullNotificationHub(),
             new NullPushSvc(), new NullAuditService(), dt);
 
         // Use "rejected" status — balance check is skipped for rejections, so the
         // handler reaches the FindAsync lookup and throws KeyNotFoundException.
         var cmd = new UpsertLeaveCommand(Guid.NewGuid(), staff.Id, "annual",
-            DateTime.UtcNow, DateTime.UtcNow.AddDays(1), null, null, 8m, null, "rejected");
+            FixedMonday, FixedMonday.AddDays(1), null, null, 8m, null, "rejected");
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             handler.Handle(cmd, CancellationToken.None));
@@ -457,17 +461,17 @@ public class LeaveCommandTests
     [Fact]
     public async Task UpsertLeave_AnnualLeave_Succeeds_WhenSufficientAdvanceNotice()
     {
-        // Annual leave starting in 4 days should pass the advance-notice rule
+        // Annual leave starting in 7 days should pass the advance-notice rule
         await using var db = CreateDb();
         var staff = await MakeStaff(db);
-        var start = DateTime.UtcNow.AddDays(4);
+        var start = FixedMonday.AddDays(7);
         var ent = E.LeaveEntitlement.Create(staff.Id, start.Year, annualHours: 40m, sickHours: 40m);
         db.Staff.Add(staff);
         db.LeaveEntitlements.Add(ent);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var dt = new StubDateTimeProvider();
+        var dt = new StubDateTimeProvider(FixedMonday);
         var handler = new UpsertLeaveCommandHandler(db, new NullNotificationHub(),
             new NullPushSvc(), new NullAuditService(), dt);
 

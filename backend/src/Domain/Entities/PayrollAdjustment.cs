@@ -15,6 +15,7 @@ public static class PayrollAdjustmentStatus
 /// <param name="LeaveId">The leave request the difference comes from (empty when the old line named none).</param>
 /// <param name="Days">Positive: more unpaid days than were deducted (a recovery). Negative: fewer (a refund).</param>
 /// <param name="Amount">Always positive: what the correction is worth.</param>
+/// <param name="FullAmount">For a recovery held down at the month's basic, what its days are worth; otherwise null.</param>
 public sealed record PayrollAdjustmentProposal(Guid SourceRunId, int SourceYear, int SourceMonth, Guid EmployeeId, Guid LeaveId, decimal Days, decimal Amount,
     decimal? FullAmount = null);
 

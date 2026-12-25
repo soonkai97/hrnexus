@@ -1273,8 +1273,8 @@ dotnet test
 |---|---|---|---|
 | shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
 | web components | 24 | 685 | ✅ |
-| backend Application.Tests | — | 1172 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 100 | ✅ |
+| backend Application.Tests | — | 1174 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 116 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
 | E2E (Playwright) | 19 | 85 | ✅ |
 
@@ -1390,7 +1390,7 @@ npx ng test web        --no-watch   # 685 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1290 tests (1172 Application + 100 Integration + 18 Infrastructure)
+dotnet test                          # 1308 tests (1174 Application + 116 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

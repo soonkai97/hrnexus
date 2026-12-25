@@ -191,7 +191,7 @@
           <div class="col-12 col-md-6 field">
             <label for="leave-form-end-date"><span class="req">*</span> End Date</label>
             <p-datepicker inputId="leave-form-end-date" [(ngModel)]="form.endDate" dateFormat="yy-mm-dd" dataType="string"
-              [showIcon]="true" [showOnFocus]="false" [readonlyInput]="true" styleClass="w-full" appendTo="body" />
+              [showIcon]="true" [showOnFocus]="false" [readonlyInput]="true" styleClass="w-full" appendTo="body" (ngModelChange)="onDatesChange()" />
           </div>
           <div class="col-12 col-md-6 field">
             <label for="leave-form-end-time"><span class="req">*</span> End Time</label>
@@ -205,6 +205,12 @@
               appendTo="body"
               styleClass="w-full" />
           </div>
+          @if (calcHours > 0) {
+            <div class="col-12 field">
+              <span class="hours-preview"><i class="pi pi-clock"></i> {{ calcHours }}h leave</span>
+              @for (note of holidayNotes; track note) { <small class="field-hint">{{ note }}</small> }
+            </div>
+          }
           <div class="col-12 col-md-6 field">
             <label for="leave-form-status">Status</label>
             <p-select inputId="leave-form-status" [(ngModel)]="form.status" [options]="statusOptions"
@@ -444,6 +450,7 @@
                 <span class="leave-dates-text">{{ r.startDate }}@if (r.startTime) { {{ r.startTime }}}{{ r.startDate !== r.endDate ? ' — ' + r.endDate : '' }}@if (r.endTime) { {{ r.endTime }}}</span>
                 <span class="leave-days-pill">{{ r.hours }}h</span>
               </div>
+              @if (skippedText(r.skippedHolidays); as text) { <div class="leave-notes">{{ text }}</div> }
               @if (r.notes) { <div class="leave-notes">{{ r.notes }}</div> }
               <!-- Item 1: show rejection reason when present -->
               @if (r.rejectionReason) {

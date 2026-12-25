@@ -205,6 +205,7 @@ updateProfile(phoneNumber: string | null): Observable<void>
 | `NotificationService` | Notification list + unread count |
 | `PushService` | Web Push public key + subscribe/unsubscribe |
 | `SignalRService` | WebSocket connection to `/hubs/shift` (the notifications hub; rename planned) |
+| `PublicHolidayService` | Public holidays by year, and the leave form preview (`load()`, `ensure(start, end)`, `preview(...)`) |
 | `ToastService` | `success/error/warning/info(msg)` |
 | `ConfirmService` | `confirm(opts) → Observable<boolean>` |
 | `AppUpdateService` | Service-worker update check (`init()` is called from the root `App`) |
@@ -894,7 +895,10 @@ Rules the leave handlers enforce; each has a test in `LeaveFixesTests` (`docs/pr
   (`HolidayCalendar`, `/api/public-holidays`) that falls on a working day costs nothing, and a leave of holidays only is a 400.
   Calendar-day types ignore the calendar. The request keeps what it skipped in `LeaveRequest.SkippedHolidays` (shown by the leave
   list), and the year split reads that, never today's calendar, so **saving a calendar moves no leave already recorded**.
-  The frontend preview (7s-c2) and payroll (7s-d) do not know holidays yet.
+  Both leave forms preview with `PublicHolidayService.preview()` (shared-lib), which also gives the reason a request would be refused and
+  what to tell the person (holidays not charged, a year nobody has entered). The leave pages read the calendar each time they open. The
+  admin edit form shows the **recorded** hours while the server would keep them, so leave whose only day has since become a holiday can
+  still be approved. Payroll (7s-d) does not know holidays yet, and there is no page to enter them (7s-e).
 - **Stored hours are what a leave costs** (Phase 7s-a): `LeaveRequest.CountedDaysMask` and `CountedDayHours` keep the
   days and day length `Hours` was counted with (all seven days for a calendar-day type). `UpsertLeaveCommand` records them
   whenever it calculates hours; status-only edits and bulk actions keep them. Balances, the balance check and carry-over
@@ -1249,12 +1253,12 @@ Set-Location backend
 dotnet test
 ```
 
-### Baseline — as of 2026-12-25, after 7s-c1 (0 gaps, all green)
+### Baseline — as of 2026-12-25, after 7s-c2 (0 gaps, all green)
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
-| shared-lib (services + stores + guards + auth) | 40 | 385 | ✅ |
-| web components | 22 | 649 | ✅ |
+| shared-lib (services + stores + guards + auth) | 41 | 411 | ✅ |
+| web components | 22 | 661 | ✅ |
 | backend Application.Tests | — | 1114 | ✅ |
 | backend Integration.Tests (Testcontainers) | — | 97 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
@@ -1367,8 +1371,8 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 **Test commands:**
 ```powershell
 # Frontend (from repo root)
-npx ng test shared-lib --no-watch   # 385 tests
-npx ng test web        --no-watch   # 649 tests
+npx ng test shared-lib --no-watch   # 411 tests
+npx ng test web        --no-watch   # 661 tests
 
 # Backend
 Set-Location backend

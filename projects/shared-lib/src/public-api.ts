@@ -38,6 +38,7 @@ export * from './lib/services/payslip.service';
 export * from './lib/services/file-saver.service';
 export * from './lib/services/cash-advance.service';
 export * from './lib/services/company-policy.service';
+export * from './lib/services/public-holiday.service';
 export * from './lib/pipes/hm.pipe';
 export * from './lib/utils/date.utils';
 export * from './lib/utils/password.utils';

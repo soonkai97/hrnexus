@@ -17,6 +17,8 @@ export interface LeaveRecord {
   rejectionReason: string | null;  // set by manager when rejecting
   status: LeaveStatus;
   createdAt: string;
+  /** Public holidays inside the leave that it was not charged for (yyyy-MM-dd). */
+  skippedHolidays: string[];
 }
 
 export interface UpsertLeaveRequest {

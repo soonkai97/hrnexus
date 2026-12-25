@@ -6,6 +6,7 @@
  * The schedule is the company policy (working weekdays and hours per day); the default is Mon-Fri, 8h.
  * - Single working day: no times = a full day; both times = (end - start) hours, must be > 0, capped at a full day.
  * - Multi-day: working days in the inclusive range x hours per day; times are ignored.
+ * - A public holiday on a working day is not one. Pass none for a leave type that counts calendar days.
  * - Invalid (end before start, exactly one time, no working day in the range, non-positive span) = null.
  */
 export interface WorkSchedule {
@@ -47,16 +48,18 @@ function isoDay(utcDay: number): number {
   return new Date(utcDay).getUTCDay() || 7;
 }
 
-/** Working days of the schedule in [startDay, endDay], optionally restricted to one calendar year. */
+/** Working days of the schedule in [startDay, endDay] that are not holidays, optionally restricted to one calendar year. */
 function workingDays(
   startDay: number,
   endDay: number,
   schedule: WorkSchedule,
+  holidays: readonly string[],
   year?: number,
 ): number {
   let count = 0;
   for (let d = startDay; d <= endDay; d += DAY_MS) {
     if (!schedule.days.includes(isoDay(d))) continue;
+    if (holidays.includes(new Date(d).toISOString().slice(0, 10))) continue;
     if (year !== undefined && new Date(d).getUTCFullYear() !== year) continue;
     count++;
   }
@@ -70,6 +73,7 @@ export function leaveHours(
   startTime?: string | null,
   endTime?: string | null,
   schedule: WorkSchedule = DEFAULT_SCHEDULE,
+  holidays: readonly string[] = [],
 ): number | null {
   if (start == null || end == null) return null;
   const s = toUtcDay(start);
@@ -80,7 +84,7 @@ export function leaveHours(
   const hasEnd = !!endTime;
   if (hasStart !== hasEnd) return null;
 
-  if (workingDays(s, e, schedule) === 0) return null;
+  if (workingDays(s, e, schedule, holidays) === 0) return null;
 
   if (s === e) {
     if (!hasStart) return schedule.hours;
@@ -90,7 +94,7 @@ export function leaveHours(
     return Math.min((et - st) / 60, schedule.hours);
   }
 
-  return workingDays(s, e, schedule) * schedule.hours;
+  return workingDays(s, e, schedule, holidays) * schedule.hours;
 }
 
 /**
@@ -105,11 +109,29 @@ export function leaveHoursInYear(
   endTime: string | null | undefined,
   year: number,
   schedule: WorkSchedule = DEFAULT_SCHEDULE,
+  holidays: readonly string[] = [],
 ): number | null {
-  const total = leaveHours(start, end, startTime, endTime, schedule);
+  const total = leaveHours(start, end, startTime, endTime, schedule, holidays);
   if (total === null) return null;
   const s = toUtcDay(start!)!;
   const e = toUtcDay(end!)!;
   if (s === e) return new Date(s).getUTCFullYear() === year ? total : 0;
-  return workingDays(s, e, schedule, year) * schedule.hours;
+  return workingDays(s, e, schedule, holidays, year) * schedule.hours;
+}
+
+/** "3 Jun 2026" for a yyyy-MM-dd date, whatever the machine's timezone. */
+export function holidayDate(iso: string): string {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** Says which public holidays a recorded leave was not charged for, so a shorter figure is explained; '' when none. */
+export function skippedHolidaysText(dates: readonly string[]): string {
+  return dates.length === 0
+    ? ''
+    : `Public holidays not charged: ${dates.map(holidayDate).join(', ')}`;
 }

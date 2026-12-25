@@ -1,7 +1,7 @@
 import { Component, OnInit, signal, computed, effect, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LeaveService, ApplyLeaveRequest, LeaveRecord, LeaveBalance, LeaveTypeBalance, ToastService, ConfirmService, toLocalDateString, nowRoundedToHalfHour, leaveHours, HmPipe, TrimInputDirective, CanComponentDeactivate, apiErrorMessage, CompanyPolicyService, LeaveTypeService } from 'shared-lib';
+import { LeaveService, ApplyLeaveRequest, LeaveRecord, LeaveBalance, LeaveTypeBalance, ToastService, ConfirmService, toLocalDateString, nowRoundedToHalfHour, skippedHolidaysText, PublicHolidayService, LeavePreview, HmPipe, TrimInputDirective, CanComponentDeactivate, apiErrorMessage, CompanyPolicyService, LeaveTypeService } from 'shared-lib';
 import { Button } from 'primeng/button';
 import { Card } from 'primeng/card';
 import { Tag } from 'primeng/tag';
@@ -24,7 +24,9 @@ import { Paginator } from 'primeng/paginator';
 export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
   private readonly leaveSvc  = inject(LeaveService);
   private readonly policySvc = inject(CompanyPolicyService);
+  private readonly holidaySvc = inject(PublicHolidayService);
   protected readonly typeSvc = inject(LeaveTypeService);
+  protected readonly skippedText = skippedHolidaysText;
   private readonly toast     = inject(ToastService);
   private readonly confirm   = inject(ConfirmService);
 
@@ -236,17 +238,22 @@ export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
     return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
   }
 
-  /** Working-day hours (the company's working week) for the chosen dates/times, or null when invalid. Same rule as the server. */
-  private get previewHours(): number | null {
-    const { startDate, endDate, startTime, endTime } = this.form;
+  /** What the chosen dates cost and why, by the server's rule (working week, public holidays); null until all are chosen. */
+  private get preview(): LeavePreview | null {
+    const { startDate, endDate, startTime, endTime, leaveType } = this.form;
     if (!startDate || !startTime || !endDate || !endTime) return null;
-    return leaveHours(startDate, endDate, this.toTimeStr(startTime), this.toTimeStr(endTime),
-      this.typeSvc.scheduleFor(this.form.leaveType, this.policySvc.schedule()));
+    return this.holidaySvc.preview(startDate, endDate, this.toTimeStr(startTime), this.toTimeStr(endTime),
+      this.typeSvc.scheduleFor(leaveType, this.policySvc.schedule()), this.selectedType?.countsCalendarDays ?? false);
   }
 
   /** Live preview of the leave hours. Returns 0 if any field is missing or the request is invalid. */
   get calcHours(): number {
-    return this.previewHours ?? 0;
+    return this.preview?.hours ?? 0;
+  }
+
+  /** What to know about public holidays in the chosen dates. */
+  get holidayNotes(): string[] {
+    return this.preview?.notes ?? [];
   }
 
   /** Required fields present — gates the Apply button (consistent with every other form). */
@@ -266,6 +273,7 @@ export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
 
   ngOnInit(): void {
     this.load();
+    this.holidaySvc.load().subscribe();   // leave is not charged for them
     this.leaveSvc.getMyBalance().subscribe({ next: b => this.balance.set(b), error: () => {} });
   }
 
@@ -283,9 +291,9 @@ export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
       this.formError.set('Please select start date, end date, and times.'); return;
     }
 
-    const hours = this.previewHours;
+    const { hours, error } = this.preview!;
     if (hours === null) {
-      this.formError.set('Choose at least one working day and valid times.'); return;
+      this.formError.set(error); return;
     }
 
     const maxFuture = new Date();
@@ -339,6 +347,12 @@ export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
     if (!this.form.endDate || this.form.endDate < date) {
       this.form.endDate = date;
     }
+    this.onDatesChange();
+  }
+
+  /** Dates can be in a year whose holidays are not loaded yet. */
+  onDatesChange(): void {
+    this.holidaySvc.ensure(this.form.startDate, this.form.endDate);
   }
 
   cancel(r: LeaveRecord): void {

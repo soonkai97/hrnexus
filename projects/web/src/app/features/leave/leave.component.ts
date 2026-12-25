@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, computed, inject, DestroyRef } from '@angular/core';
+import { Component, OnInit, signal, viewChild, computed, inject, DestroyRef } from '@angular/core';
 import { Subject, EMPTY } from 'rxjs';
 import { catchError, switchMap } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -27,6 +27,7 @@ import { Skeleton } from 'primeng/skeleton';
 import { DatePicker } from 'primeng/datepicker';
 import { Checkbox } from 'primeng/checkbox';
 import { Dialog } from 'primeng/dialog';
+import { HolidayDifferencesComponent } from './holiday-differences.component';
 import { PrimeTemplate } from 'primeng/api';   // provides the pTemplate="footer" directive for the dialogs
 
 const STATUSES    = ['approved', 'pending', 'rejected', 'cancelled'] as const;
@@ -36,7 +37,7 @@ const STATUSES    = ['approved', 'pending', 'rejected', 'cancelled'] as const;
   standalone: true,
   imports: [DatePipe, FormsModule, TrimInputDirective,
     Button, Tag, ProgressBar, InputText, InputNumber, Card, TooltipModule,
-    Message, Select, Skeleton, DatePicker, Tabs, TabList, Tab, Paginator, Checkbox, Dialog, PrimeTemplate, ViewToggleComponent],
+    Message, Select, Skeleton, DatePicker, Tabs, TabList, Tab, Paginator, Checkbox, Dialog, PrimeTemplate, ViewToggleComponent, HolidayDifferencesComponent],
   templateUrl: './leave.component.html',
   styleUrl: './leave.component.scss',
 })
@@ -619,7 +620,18 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
     });
   }
 
+  /** Hours changed: read again whichever list is on screen (the calendar holds a whole month, not a page). */
+  onHolidaysApplied(): void {
+    if (this.viewMode() === 'calendar') { this.loadCalRecords(); this.loadBalances(); }
+    else this.load(this.currentPage());
+    this.loadOverdue();
+  }
+
+  private readonly holidayDifferences = viewChild(HolidayDifferencesComponent);
+
+  /** Called after every change of leave on this page, so the holiday list follows too. */
   refreshPendingCount(): void {
+    this.holidayDifferences()?.load();
     this.leaveSvc.getAll({ status: 'pending', pageSize: 1 }).subscribe({
       next: r => this.totalPendingCount.set(r?.total ?? 0),
     });

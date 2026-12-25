@@ -67,6 +67,7 @@ export class NotificationBellComponent implements OnInit {
   routeFor(n: AppNotification): string | null {
     switch (n.type) {
       case 'leave_approved':
+      case 'leave_updated':
       case 'leave_rejected':    return '/my-leave';
       case 'leave_pending':     return '/leave';
       case 'password_reset':    return '/staff';
@@ -78,6 +79,7 @@ export class NotificationBellComponent implements OnInit {
     switch (type) {
       case 'leave_approved':  return '✅';
       case 'leave_rejected':  return '❌';
+      case 'leave_updated':
       case 'leave_pending':   return '📋';
       case 'password_reset':  return '🔐';
       default:                return '🔔';

@@ -904,6 +904,11 @@ Rules the leave handlers enforce; each has a test in `LeaveFixesTests` (`docs/pr
   still be approved. Holidays are entered on the
   **Company Policy** page (`HolidaysEditorComponent`, one year at a time, `policy.manage`; a save replaces the year, stale = 409), and both
   leave calendars name them.
+- **Recorded leave follows a calendar change only when someone says so** (Phase 7s-f): `LeaveHolidayDifferences.FindAsync` lists pending and
+  approved leave whose `SkippedHolidays` differ from the calendar on the days it was counted by. `GET /api/admin/leave/holiday-differences` and
+  `POST /api/admin/leave/apply-holidays` (both `leave.manage`) show and apply the new hours; the apply request carries the hours that were shown,
+  and one that moved refuses the whole batch (409), as does your own leave. A single day on a new holiday becomes 0h and keeps its record. The panel is
+  `HolidayDifferencesComponent` on the leave page. Carry-over returns `outOfStep`, the annual leave of the closing year still to be updated.
 - **Payroll reads the live calendar** (Phase 7s-d): `PayrollInputBuilder` deducts nothing for a holiday inside unpaid leave of a type that counts
   working days. `MonthContext.Holidays` is null when nobody has entered the year (the run then carries a non-blocking `no-holiday-calendar`
   warning), and empty when the year has none. A draft picks up a calendar change when recalculated; for a locked month the change is
@@ -1262,16 +1267,16 @@ Set-Location backend
 dotnet test
 ```
 
-### Baseline — as of 2026-12-25, after 7s-d (0 gaps, all green)
+### Baseline — as of 2026-12-25, after 7s-f (0 gaps, all green)
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
-| shared-lib (services + stores + guards + auth) | 41 | 414 | ✅ |
-| web components | 23 | 677 | ✅ |
-| backend Application.Tests | — | 1154 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 99 | ✅ |
+| shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
+| web components | 24 | 685 | ✅ |
+| backend Application.Tests | — | 1172 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 100 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
-| E2E (Playwright) | 18 | 84 | ✅ |
+| E2E (Playwright) | 19 | 85 | ✅ |
 
 **Mandate**: Before marking any feature "done", confirm the scan returns 0 gaps and all tests pass. Surface any skipped tests explicitly — do NOT mark complete with silent gaps.
 
@@ -1380,12 +1385,12 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 **Test commands:**
 ```powershell
 # Frontend (from repo root)
-npx ng test shared-lib --no-watch   # 414 tests
-npx ng test web        --no-watch   # 677 tests
+npx ng test shared-lib --no-watch   # 415 tests
+npx ng test web        --no-watch   # 685 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1271 tests (1154 Application + 99 Integration + 18 Infrastructure)
+dotnet test                          # 1290 tests (1172 Application + 100 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```
@@ -1434,6 +1439,7 @@ PW_CHANNEL=msedge npm run test:e2e   # use the installed Edge/Chrome when Playwr
 | `tests/e2e/admin/staff.spec.ts` | Staff list renders, search, detail navigation, bulk mode |
 | `tests/e2e/admin/roles.spec.ts` | Roles page renders, role table, Add role dialog |
 | `tests/e2e/admin/leave.spec.ts` | Leave page, filters, Record Leave dialog, summary pills |
+| `tests/e2e/admin/leave-holidays.spec.ts` | Leave out of step with the public holidays: the panel opens, own leave has no button, the shown figure is what is sent (list supplied by the test) |
 | `tests/e2e/admin/leave-types.spec.ts` | Leave types: employee reads but cannot change, admin-only type refused to staff, 98-day maternity accepted (784h) and 99 refused, add and switch off a type on the policy page, stale save 409 |
 | `tests/e2e/admin/policy.spec.ts` | Company policy: employee reads but cannot save, invalid and stale saves refused, Mon-Sat switch on the page makes Saturday leave valid (then restored) |
 | `tests/e2e/admin/permissions.spec.ts` | Permission-gated pages, per-user grant/revoke override, 403 vs 200 on a protected endpoint |

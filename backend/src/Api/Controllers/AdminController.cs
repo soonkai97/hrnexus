@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using HRNexus.Application.Admin.Commands;
 using HRNexus.Application.Admin.Queries;
+using HRNexus.Application.Holidays;
 using HRNexus.Domain.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -149,7 +150,9 @@ public class AdminController(IMediator mediator) : ControllerBase
         {
             var count = await mediator.Send(
                 new CarryOverLeaveEntitlementCommand(body.FromYear, body.ToYear), ct);
-            return Ok(new { count });
+            // Leave still charged for a holiday (or the reverse) was carried over at its old hours.
+            var outOfStep = await mediator.Send(new CountOutOfStepAnnualLeaveQuery(body.FromYear), ct);
+            return Ok(new { count, outOfStep });
         }
         catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
     }
@@ -184,6 +187,26 @@ public class AdminController(IMediator mediator) : ControllerBase
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
     }
 
+    /// <summary>Leave whose hours no longer match the holiday calendar, with what each would cost.</summary>
+    [HttpGet("leave/holiday-differences")]
+    [Authorize(Policy = AppConstants.Permissions.PolicyPrefix + AppConstants.Permissions.LeaveManage)]
+    public async Task<IActionResult> GetHolidayDifferences(CancellationToken ct) =>
+        Ok(await mediator.Send(new GetHolidayDifferencesQuery(), ct));
+
+    /// <summary>Give the listed leave the hours that were shown for it. Refused (409) when any figure has moved.</summary>
+    [HttpPost("leave/apply-holidays")]
+    [Authorize(Policy = AppConstants.Permissions.PolicyPrefix + AppConstants.Permissions.LeaveManage)]
+    public async Task<IActionResult> ApplyHolidaysToLeave([FromBody] ApplyHolidaysBody body, CancellationToken ct)
+    {
+        try
+        {
+            var count = await mediator.Send(new ApplyHolidaysToLeaveCommand(body.Items ?? [], CallerId), ct);
+            return Ok(new { count });
+        }
+        catch (ArgumentException ex)         { return BadRequest(new { error = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
+    }
+
     /// <summary>Aggregated leave usage summary for all active staff for a given year.</summary>
     [HttpGet("leave/summary")]
     [Authorize(Policy = AppConstants.Permissions.PolicyPrefix + AppConstants.Permissions.LeaveApprove)]
@@ -207,4 +230,5 @@ public record BulkUpdateLeaveStatusBody(List<Guid> Ids, string Status, string? R
 public record BulkMarkLeaveNoShowBody(List<Guid> Ids);
 public record LeaveEntitlementBody(int Year, decimal AnnualHours, decimal SickHours);
 public record BulkLeaveEntitlementBody(int Year, decimal AnnualHours, decimal SickHours);
+public record ApplyHolidaysBody(List<HolidayHours>? Items);
 public record CarryOverBody(int FromYear, int ToYear);

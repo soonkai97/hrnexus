@@ -110,7 +110,7 @@
                 <div class="overdue-row-info">
                   <p-tag [value]="leaveTypeLabel(r.leaveType)" [severity]="leaveTypeSeverity(r.leaveType)" />
                   <span class="overdue-staff">{{ r.staffName }}</span>
-                  <span class="overdue-dates">{{ r.startDate | date:'dd/MM':'UTC' }}{{ r.startDate !== r.endDate ? ' to ' + (r.endDate | date:'dd/MM':'UTC') : '' }} · {{ r.hours }}h</span>
+                  <span class="overdue-dates">{{ r.startDate | date:'dd/MM' }}{{ r.startDate !== r.endDate ? ' to ' + (r.endDate | date:'dd/MM') : '' }} · {{ r.hours }}h</span>
                 </div>
                 <div class="overdue-row-actions">
                   @if (!isOwn(r)) {
@@ -317,6 +317,9 @@
                    (keydown.enter)="selectCalDay(day.iso)"
                    style="cursor:pointer">
                 <span class="cal-day-num">{{ day.day }}</span>
+                @if (day.holiday) {
+                  <span class="cal-holiday" [title]="day.holiday">{{ day.holiday }}</span>
+                }
                 @if (day.leaves.length > 0) {
                   <div class="cal-leaves">
                     @for (r of day.leaves.slice(0, 2); track r.id) {
@@ -344,9 +347,12 @@
           @if (selectedCalDay()) {
             <div class="cal-day-panel">
               <div class="cal-day-panel-header">
-                <span class="cal-day-panel-title">{{ selectedCalDay() | date:'EEEE, dd/MM/yyyy':'UTC' }}</span>
+                <span class="cal-day-panel-title">{{ selectedCalDay() | date:'EEEE, dd/MM/yyyy' }}</span>
                 <p-button label="Close" [text]="true" severity="secondary" (click)="selectedCalDay.set(null)" />
               </div>
+              @if (selectedHoliday(); as holiday) {
+                <p class="cal-holiday-detail">Public holiday: {{ holiday }}</p>
+              }
               @if (selectedCalDayLeaves().length === 0) {
                 <p class="cal-day-empty">No leave requests on this day.</p>
               } @else {
@@ -359,7 +365,7 @@
                           <span class="overdue-badge"><i class="pi pi-exclamation-triangle"></i> Overdue</span>
                         }
                         <span class="cal-day-staff-name">{{ r.staffName }}</span>
-                        <span class="cal-day-dates">{{ r.startDate | date:'dd/MM':'UTC' }}{{ r.startDate !== r.endDate ? ' to ' + (r.endDate | date:'dd/MM':'UTC') : '' }} · {{ r.hours }}h</span>
+                        <span class="cal-day-dates">{{ r.startDate | date:'dd/MM' }}{{ r.startDate !== r.endDate ? ' to ' + (r.endDate | date:'dd/MM') : '' }} · {{ r.hours }}h</span>
                       </div>
                       <div class="cal-day-row-right">
                         <p-tag [value]="statusLabel(r.status)" [severity]="statusSeverity(r.status)" />

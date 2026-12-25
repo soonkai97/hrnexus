@@ -184,6 +184,7 @@ export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
     new Date(this.calYear(), this.calMonth(), 1).toLocaleString('en-US', { month: 'long', year: 'numeric' }));
 
   calDays = computed(() => {
+    const names = this.holidaySvc.names();
     const schedule = this.policySvc.schedule();
     const year  = this.calYear();
     const month = this.calMonth();
@@ -198,7 +199,7 @@ export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
         const to   = r.endDate.slice(0, 10);
         return iso >= from && iso <= to;
       });
-      return { day, iso, isNonWorking: !schedule.days.includes(date.getUTCDay() || 7), leaves };
+      return { day, iso, isNonWorking: !schedule.days.includes(date.getUTCDay() || 7), leaves, holiday: names.get(iso) ?? '' };
     });
   });
 
@@ -208,6 +209,7 @@ export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
   });
 
   selectedCalDay = signal<string | null>(null);
+  selectedHoliday = computed(() => this.holidaySvc.names().get(this.selectedCalDay() ?? '') ?? '');
   selectedCalDayLeaves = computed(() => {
     const iso = this.selectedCalDay();
     if (!iso) return [];
@@ -221,13 +223,18 @@ export class MyLeaveComponent implements OnInit, CanComponentDeactivate {
   prevCalMonth(): void {
     if (this.calMonth() === 0) { this.calMonth.set(11); this.calYear.update(y => y - 1); }
     else                         this.calMonth.update(m => m - 1);
-    this.selectedCalDay.set(null);
+    this.onCalMonthChange();
   }
 
   nextCalMonth(): void {
     if (this.calMonth() === 11) { this.calMonth.set(0); this.calYear.update(y => y + 1); }
     else                          this.calMonth.update(m => m + 1);
+    this.onCalMonthChange();
+  }
+
+  private onCalMonthChange(): void {
     this.selectedCalDay.set(null);
+    this.holidaySvc.ensure(`${this.calYear()}-01-01`, '');
   }
 
   selectCalDay(iso: string): void {

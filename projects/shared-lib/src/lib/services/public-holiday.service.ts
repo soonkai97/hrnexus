@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, forkJoin, of } from 'rxjs';
 import { catchError, finalize, map, tap } from 'rxjs/operators';
@@ -45,6 +45,29 @@ export class PublicHolidayService {
   load(): Observable<void> {
     const now = new Date().getFullYear();
     return forkJoin([now - 1, now, now + 1].map((y) => this.fetch(y))).pipe(map(() => undefined));
+  }
+
+  /** The name of each loaded holiday, by date. */
+  readonly names = computed<ReadonlyMap<string, string>>(
+    () =>
+      new Map([...this.#years().values()].flatMap((y) => y.holidays.map((h) => [h.date, h.name]))),
+  );
+
+  /** Read one year again. Errors reach the caller, so an editor never starts from a copy that did not load. */
+  loadYear(year: number): Observable<PublicHolidayYear> {
+    return this.http
+      .get<PublicHolidayYear>('/api/public-holidays', { params: { year } })
+      .pipe(tap((y) => this.keep(y)));
+  }
+
+  /** Replace a whole year. `version` is the one it was loaded with; a stale one is refused (409). */
+  save(year: number, version: number, holidays: PublicHoliday[]): Observable<PublicHolidayYear> {
+    return this.http
+      .put<{ version: number }>(`/api/public-holidays/${year}`, { version, holidays })
+      .pipe(
+        map((saved) => ({ year, saved: true, version: saved.version, holidays })),
+        tap((y) => this.keep(y)),
+      );
   }
 
   /** Fetch the years a leave spans, if they are not here yet (yyyy-MM-dd; an empty date is skipped). */
@@ -101,10 +124,13 @@ export class PublicHolidayService {
       .sort((a, b) => a.date.localeCompare(b.date));
   }
 
+  private keep(year: PublicHolidayYear): void {
+    this.#years.update((all) => new Map(all).set(year.year, year));
+  }
+
   private fetch(year: number): Observable<unknown> {
     this.loading.add(year);
-    return this.http.get<PublicHolidayYear>('/api/public-holidays', { params: { year } }).pipe(
-      tap((y) => this.#years.update((all) => new Map(all).set(year, y))),
+    return this.loadYear(year).pipe(
       catchError(() => of(null)),
       finalize(() => this.loading.delete(year)),
     );

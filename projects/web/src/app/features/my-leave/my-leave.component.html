@@ -246,6 +246,9 @@
                    (click)="selectCalDay(day.iso)"
                    (keydown.enter)="selectCalDay(day.iso)">
                 <span class="staff-cal-day-num">{{ day.day }}</span>
+                @if (day.holiday) {
+                  <span class="cal-holiday" [title]="day.holiday">{{ day.holiday }}</span>
+                }
                 @if (day.leaves.length > 0) {
                   <div class="staff-cal-dots">
                     @for (r of day.leaves.slice(0, 3); track r.id) {
@@ -271,9 +274,12 @@
           @if (selectedCalDay()) {
             <div class="staff-cal-detail">
               <div class="staff-cal-detail-header">
-                <span>{{ selectedCalDay() | date:'EEEE, dd MMM yyyy':'UTC' }}</span>
+                <span>{{ selectedCalDay() | date:'EEEE, dd MMM yyyy' }}</span>
                 <p-button icon="pi pi-times" [text]="true" severity="secondary" size="small" (click)="selectedCalDay.set(null)" />
               </div>
+              @if (selectedHoliday(); as holiday) {
+                <p class="cal-holiday-detail">Public holiday: {{ holiday }}</p>
+              }
               @if (selectedCalDayLeaves().length === 0) {
                 <p class="staff-cal-empty">No leave on this day.</p>
               } @else {

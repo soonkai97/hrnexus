@@ -251,7 +251,7 @@
 
 .cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 3px;
 }
 .cal-dow {
@@ -287,6 +287,24 @@
 .cal-leave-contrast  { background: rgba(100,116,139,0.18);  color: $text-primary; }
 .cal-leave-overdue { outline: 1px solid rgba(251,191,36,0.7); animation: overdue-pulse 2.5s ease-in-out infinite; }
 .cal-leave-more { font-size: 0.56rem; color: $text-muted; }
+
+// A public holiday's name in its day cell; the day panel shows it in full.
+.cal-holiday {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: $danger;
+}
+.cal-holiday-detail {
+  margin: 0 0 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: $danger;
+}
 
 .cal-legend {
   display: flex; gap: 0.75rem; flex-wrap: wrap;

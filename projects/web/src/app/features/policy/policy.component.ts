@@ -6,6 +6,7 @@ import { InputText } from 'primeng/inputtext';
 import { Message } from 'primeng/message';
 import { Select } from 'primeng/select';
 import { Skeleton } from 'primeng/skeleton';
+import { HolidaysEditorComponent } from './holidays-editor.component';
 import { LeaveTypesEditorComponent } from './leave-types-editor.component';
 import {
   CanComponentDeactivate,
@@ -46,6 +47,7 @@ const inRange = (v: number | null, min: number, max: number): v is number =>
     Message,
     Select,
     Skeleton,
+    HolidaysEditorComponent,
     LeaveTypesEditorComponent,
   ],
   templateUrl: './policy.component.html',
@@ -147,13 +149,15 @@ export class PolicyComponent implements OnInit, CanComponentDeactivate {
 
   // ── Saving ───────────────────────────────────────────────────────────────────
 
-  /** The leave-types section below keeps its own edits; leaving the page must warn about those too. */
+  /** The sections below keep their own edits; leaving the page must warn about those too. */
   private readonly typesEditor = viewChild(LeaveTypesEditorComponent);
+  private readonly holidaysEditor = viewChild(HolidaysEditorComponent);
 
   hasUnsavedChanges(): boolean {
     return (
       JSON.stringify(this.form) !== this.savedJson ||
-      (this.typesEditor()?.hasUnsavedChanges() ?? false)
+      (this.typesEditor()?.hasUnsavedChanges() ?? false) ||
+      (this.holidaysEditor()?.hasUnsavedChanges() ?? false)
     );
   }
 

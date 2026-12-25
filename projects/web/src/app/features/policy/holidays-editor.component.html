@@ -1,0 +1,128 @@
+<p-card styleClass="form-card">
+  <div class="head">
+    <div>
+      <h2 class="section-title">Public holidays</h2>
+      <p class="sub">
+        Leave recorded from now on is not charged for these days. Leave that is already recorded
+        keeps its hours.
+      </p>
+    </div>
+    <div class="year-nav">
+      <p-button
+        icon="pi pi-chevron-left"
+        ariaLabel="Previous year"
+        [text]="true"
+        severity="secondary"
+        [disabled]="!canChangeYear(-1)"
+        (onClick)="changeYear(-1)"
+      />
+      <span class="year" aria-live="polite">{{ year() }}</span>
+      <p-button
+        icon="pi pi-chevron-right"
+        ariaLabel="Next year"
+        [text]="true"
+        severity="secondary"
+        [disabled]="!canChangeYear(1)"
+        (onClick)="changeYear(1)"
+      />
+    </div>
+  </div>
+
+  @if (loading()) {
+    @for (i of [1, 2, 3]; track i) {
+      <div class="skeleton-row">
+        <p-skeleton width="25%" height="0.7rem" /><p-skeleton width="40%" height="0.7rem" />
+      </div>
+    }
+  } @else if (!loadFailed()) {
+    @if (rows.length === 0) {
+      <p class="empty">
+        No public holidays entered for {{ year() }}, so leave on any of them is charged.
+      </p>
+    }
+    <ul class="rows">
+      @for (row of rows; track row; let i = $index) {
+        <li class="holiday-row">
+          <p-datepicker
+            [(ngModel)]="row.date"
+            dateFormat="yy-mm-dd"
+            dataType="string"
+            [showIcon]="true"
+            [showOnFocus]="false"
+            [readonlyInput]="true"
+            [minDate]="yearStart()"
+            [maxDate]="yearEnd()"
+            [defaultDate]="yearStart()"
+            [ariaLabel]="'Date of holiday ' + (i + 1)"
+            [iconAriaLabel]="'Choose the date of holiday ' + (i + 1)"
+            placeholder="Date"
+            [fluid]="true"
+            appendTo="body"
+          />
+          <input
+            pInputText
+            [(ngModel)]="row.name"
+            [maxlength]="maxName"
+            [attr.aria-label]="'Name of holiday ' + (i + 1)"
+            placeholder="Name"
+          />
+          <p-button
+            icon="pi pi-trash"
+            [ariaLabel]="'Remove ' + (row.name || 'holiday ' + (i + 1))"
+            [text]="true"
+            severity="danger"
+            (onClick)="remove(row)"
+          />
+          @if (rowHint(row); as hint) {
+            <span class="hint row-hint">{{ hint }}</span>
+          }
+        </li>
+      }
+    </ul>
+    <p-button
+      label="Add holiday"
+      icon="pi pi-plus"
+      severity="secondary"
+      [outlined]="true"
+      (onClick)="add()"
+    />
+    @if (countHint(); as hint) {
+      <p class="hint">{{ hint }}</p>
+    }
+  }
+
+  @if (error()) {
+    <p-message severity="error" [text]="error()" styleClass="form-error" />
+  }
+
+  <div class="form-actions">
+    @if (loadFailed()) {
+      <p-button label="Try again" icon="pi pi-refresh" severity="secondary" (onClick)="load()" />
+    } @else {
+      @if (conflict()) {
+        <p-button
+          label="Reload current holidays"
+          icon="pi pi-refresh"
+          severity="secondary"
+          (onClick)="load()"
+        />
+      } @else {
+        <p-button
+          label="Discard changes"
+          [text]="true"
+          severity="secondary"
+          [disabled]="!hasUnsavedChanges() || saving()"
+          (onClick)="load()"
+        />
+      }
+      <p-button
+        label="Save holidays"
+        severity="primary"
+        icon="pi pi-check"
+        [disabled]="!hasUnsavedChanges() || loading() || saving()"
+        [loading]="saving()"
+        (onClick)="save()"
+      />
+    }
+  </div>
+</p-card>

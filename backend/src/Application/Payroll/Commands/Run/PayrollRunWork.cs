@@ -84,7 +84,7 @@ internal static class PayrollRunWork
         {
             Pcb = line.PcbAmount,
             Adjustments = run.KeptAdjustmentsFor(person.EmployeeId)
-                .Select(a => new AdjustmentRow(a.Id, PayrollAdjustments.Describe(a.IsRefund, a.Days, a.SourceYear, a.SourceMonth), a.IsRefund, a.Amount))
+                .Select(a => new AdjustmentRow(a.Id, PayrollAdjustments.Describe(a.IsRefund, a.DaysExplained, a.SourceYear, a.SourceMonth), a.IsRefund, a.Amount))
                 .ToList(),
         };
 

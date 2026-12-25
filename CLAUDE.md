@@ -749,8 +749,10 @@ run (up to `AppConstants.Payroll.AdjustmentLookbackMonths`, 12) with what the le
 difference as a `PayrollAdjustment` (`proposed`). `payroll.manage` keeps it (a pay line: a refund is an earning, a recovery a deduction) or dismisses it;
 **the decision is the ledger** ("charged" = days the run deducted plus kept corrections, "answered" adds the latest one if it was dismissed; nothing is offered when the leave
 agrees with what was answered), so a difference is offered once. Leaving a person out deletes their adjustments in the draft. A run cannot be submitted
-while any proposal is undecided. Refunds are valued with what the run really deducted per day; recoveries with what a day of that month costs now, using
-the divisor, working week and day length that run was made with (a change of which leave types cost pay is not pinned). A month never deducts more than its basic, so for a month that reached that cap the offers are priced at the day rate, go one way only and are held, together, to what the month is out by (what was taken against what it would take now); an offer held that way stores `FullAmount`, so only the days its money pays for count as charged (a refund in a month already full when locked counts its days in full). Adjustment deduction lines name the adjustment as their `SourceId`, so lock must ignore
+while any proposal is undecided. A correction is valued **date by date**: a day given back at what the run really deducted for it, a day added at what that date costs now, using
+the divisor, working week and day length that run was made with (a change of which leave types cost pay is not pinned). Changed dates can be worth money with the same number of days (a raise inside the leave), so `IsRefund` is stored and
+the money decides it, never the sign of `Days`; `DaysExplained` is 0 then and the line says "for changed dates". A month that reached the cap offers no change of dates alone, and a leave there
+that already has an answered correction is still priced at its average day. A month never deducts more than its basic, so for a month that reached that cap the offers are priced at the day rate, go one way only and are held, together, to what the month is out by (what was taken against what it would take now); an offer held that way stores `FullAmount`, so only the days its money pays for count as charged (a refund in a month already full when locked counts its days in full). Adjustment deduction lines name the adjustment as their `SourceId`, so lock must ignore
 them when it works out cash advance repayments. A refund counts toward no EPF, SOCSO or EIS (an assumption for the accountant); lock records what a recovery really took
 (`AppliedAmount`) and the rest is offered again.
 
@@ -1265,8 +1267,8 @@ dotnet test
 |---|---|---|---|
 | shared-lib (services + stores + guards + auth) | 41 | 414 | ✅ |
 | web components | 23 | 677 | ✅ |
-| backend Application.Tests | — | 1128 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 98 | ✅ |
+| backend Application.Tests | — | 1141 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 99 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
 | E2E (Playwright) | 18 | 84 | ✅ |
 
@@ -1382,7 +1384,7 @@ npx ng test web        --no-watch   # 677 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1244 tests (1128 Application + 98 Integration + 18 Infrastructure)
+dotnet test                          # 1258 tests (1141 Application + 99 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

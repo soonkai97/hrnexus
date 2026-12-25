@@ -63,7 +63,7 @@ internal static class PayrollRunMapping
         l.SignedOffBy, l.SignedOffBy is { } by ? names.GetValueOrDefault(by) : null, l.SignedOffAt, canSignOff);
 
     public static PayrollAdjustmentDto Adjustment(PayrollAdjustment a, PayrollRunLine line) => new(
-        a.Id, a.EmployeeId, line.StaffId, line.Name, a.IsRefund ? "refund" : "recovery", Math.Abs(a.Days), a.Amount, a.SourceYear, a.SourceMonth, a.Status);
+        a.Id, a.EmployeeId, line.StaffId, line.Name, a.IsRefund ? "refund" : "recovery", a.DaysExplained, a.Amount, a.SourceYear, a.SourceMonth, a.Status);
 
     /// <summary>Display names for people who acted on a run, including people who have since been deleted.</summary>
     public static async Task<Dictionary<Guid, string>> NamesAsync(IAppDbContext db, IEnumerable<Guid> ids, CancellationToken ct)

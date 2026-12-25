@@ -2,6 +2,8 @@ using HRNexus.Application.Common;
 using HRNexus.Application.Payroll.Commands.Run;
 using HRNexus.Application.Payroll.Queries;
 using HRNexus.Application.Tests.Infrastructure;
+using HRNexus.Domain.Leave;
+using HRNexus.Domain.Policy;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using E = HRNexus.Domain.Entities;
@@ -810,6 +812,128 @@ public class PayrollAdjustmentTests
         var november = await Start(c, 2026, 11);
 
         Assert.Empty(await AdjustmentsAsync(c, november));
+    }
+
+    private static readonly int[] MonFri = [1, 2, 3, 4, 5];
+    private static readonly int[] MonSat = [1, 2, 3, 4, 5, 6];
+
+    private static async Task SetWeekAsync(Ctx c, int[] days)
+    {
+        var policy = await c.Kit.Db.CompanyPolicies.SingleOrDefaultAsync();
+        if (policy is null) c.Kit.Db.CompanyPolicies.Add(policy = E.CompanyPolicy.Default());
+        policy.Update(days, 8m, 3, 30, "capped", 14m, 26m, "admin");
+        await c.Kit.Db.SaveChangesAsync();
+    }
+
+    /// <summary>Unpaid leave from Monday 5 to Sunday 11 October, counted with the given week.</summary>
+    private static async Task<Guid> UnpaidWeekAsync(Ctx c, int[]? recordedWith)
+    {
+        var leave = E.LeaveRequest.Create(c.Alice.Id, "unpaid", Oct(5), Oct(11), null, null, 40m, null);
+        if (recordedWith != null) leave.RecordCountingBasis(WorkSchedule.FromIsoDays(recordedWith, 8m), []);
+        leave.Update("unpaid", Oct(5), Oct(11), null, null, leave.Hours, null, "approved");
+        c.Kit.Db.LeaveRequests.Add(leave);
+        await c.Kit.Db.SaveChangesAsync();
+        return leave.Id;
+    }
+
+    /// <summary>An edit of the dates after the month was paid: the whole leave is counted again, by today's week.</summary>
+    private static async Task RecountAsync(Ctx c, Guid leaveId, DateTime from, DateTime to, int[] week)
+    {
+        var leave = await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leaveId);
+        leave.Update(leave.LeaveType, from, to, null, null, leave.Hours, null, "approved");
+        leave.RecordCountingBasis(WorkSchedule.FromIsoDays(week, 8m), []);
+        await c.Kit.Db.SaveChangesAsync();
+    }
+
+    /// <summary>WHY: Saturday was a working day in the paid month and was rightly deducted; recounting the leave by a shorter week later does not give it back.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]   // from before leave kept its week
+    public async Task Leave_recounted_after_the_week_got_shorter_does_not_give_back_a_day_that_was_worked_then(bool keptItsWeek)
+    {
+        var c = await CompanyAsync();
+        await SetWeekAsync(c, MonSat);
+        var leave = await UnpaidWeekAsync(c, keptItsWeek ? MonSat : null);
+        await LockAsync(c, await Start(c, 2026, 10));
+        await SetWeekAsync(c, MonFri);
+        await RecountAsync(c, leave, Oct(5), Oct(11), MonFri);
+
+        var november = await Start(c, 2026, 11);
+
+        Assert.Empty(await AdjustmentsAsync(c, november));
+    }
+
+    /// <summary>WHY: a Saturday the run deducted says nothing about another Saturday, which nobody worked in the paid month.</summary>
+    [Fact]
+    public async Task Leave_made_longer_after_the_lock_is_not_charged_for_another_day_nobody_worked_then()
+    {
+        var c = await CompanyAsync();
+        var leave = await UnpaidWeekAsync(c, MonSat);
+        await LockAsync(c, await Start(c, 2026, 10));   // the company works Monday to Friday; the leave costs its six days
+        await SetWeekAsync(c, MonSat);
+        await RecountAsync(c, leave, Oct(5), Oct(18), MonSat);
+
+        var november = await Start(c, 2026, 11);
+
+        Assert.Equal(5m, Assert.Single(await AdjustmentsAsync(c, november)).Days);
+    }
+
+    /// <summary>WHY: leave counted straight through costs working days only once it is a no-show, so the weekend it was charged for is given back.</summary>
+    [Fact]
+    public async Task Calendar_day_leave_marked_no_show_after_the_lock_gives_back_the_weekend()
+    {
+        var c = await CompanyAsync();
+        await SetWeekAsync(c, [1, 2, 3, 4, 5]);
+        var types = E.LeaveTypeDefinition.Create(new LeaveTypeSpec("long", "Long absence", "info", 90, true, LeavePools.None, null, null, false, null,
+            false, DeductsPay: true, false, CountsCalendarDays: true, false));
+        c.Kit.Db.LeaveTypes.AddRange([.. LeaveTypeDefaults.All(), types]);
+        await c.Kit.Db.SaveChangesAsync();
+        var id = await UnpaidWeekAsync(c, [1, 2, 3, 4, 5, 6, 7]);
+        var leave = await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == id);
+        leave.Update("long", Oct(5), Oct(11), null, null, 56m, null, "approved");
+        await c.Kit.Db.SaveChangesAsync();
+        await LockAsync(c, await Start(c, 2026, 10));
+        leave = await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == id);
+        leave.Update("no-show", Oct(5), Oct(11), null, null, 56m, null, "approved");
+        await c.Kit.Db.SaveChangesAsync();
+
+        var november = await Start(c, 2026, 11);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+        Assert.Equal(("refund", 2m), (a.Kind, a.Days));
+    }
+
+    /// <summary>WHY: the run deducts what the leave record says, and comparing the paid month later must read it the same way, or it would invent a correction.</summary>
+    [Theory]
+    [InlineData(true, 6)]
+    [InlineData(false, 5)]
+    public async Task A_week_change_between_the_leave_and_the_run_changes_neither_the_pay_nor_later_offers(bool weekGotShorter, int days)
+    {
+        var c = await CompanyAsync();
+        await UnpaidWeekAsync(c, weekGotShorter ? MonSat : MonFri);
+        await SetWeekAsync(c, weekGotShorter ? MonFri : MonSat);
+        var october = await Start(c, 2026, 10);
+        await LockAsync(c, october);
+
+        var deducted = await c.Kit.Db.PayrollRuns.AsNoTracking().Where(r => r.Id == october)
+            .SelectMany(r => r.Lines).SelectMany(l => l.UnpaidDays).SumAsync(d => d.Days);
+        var november = await Start(c, 2026, 11);
+
+        Assert.Equal(days, deducted);
+        Assert.Empty(await AdjustmentsAsync(c, november));
+    }
+
+    /// <summary>WHY: leave typed in late is counted by the new week, but Saturday was not a working day in the month that was paid.</summary>
+    [Fact]
+    public async Task Leave_recorded_late_with_a_longer_week_is_offered_without_the_day_nobody_worked_then()
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: false);
+        await SetWeekAsync(c, MonSat);
+        await UnpaidWeekAsync(c, MonSat);
+
+        var november = await Start(c, 2026, 11);
+
+        Assert.Equal(5m, Assert.Single(await AdjustmentsAsync(c, november)).Days);
     }
 
     [Fact]

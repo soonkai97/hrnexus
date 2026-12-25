@@ -77,7 +77,7 @@ public static class PayrollAdjustments
         {
             var loaded = await PayrollRunInputs.LoadAsync(db, source.Year, source.Month, ct);
             // The month is compared under the settings it was paid with, so a later change of the divisor, the working week or the
-            // day length cannot turn into corrections. (A change to which leave types cost pay, or to the public holidays, is not pinned: the preparer decides.)
+            // day length cannot turn into corrections. (Each leave costs the days of the week it was recorded with; see AsWorkedThen.) (A change to which leave types cost pay, or to the public holidays, is not pinned: the preparer decides.)
             var paidSchedule = new WorkSchedule(source.WorkingDaysMask != 0 ? source.WorkingDaysMask : loaded.Month.Company.DaysMask, source.HoursPerWorkingDay);
             var context = loaded.Month with { Divisor = source.Divisor, Company = paidSchedule };
             var people = loaded.People.ToDictionary(p => p.EmployeeId);
@@ -85,7 +85,8 @@ public static class PayrollAdjustments
             foreach (var line in source.Lines.Where(l => !l.Excluded && payablePeople.Contains(l.EmployeeId)))
             {
                 if (!people.TryGetValue(line.EmployeeId, out var person)) continue;
-                var built = PayrollInputBuilder.Build(person with { Pcb = null, Adjustments = null }, context);
+                var built = PayrollInputBuilder.Build(
+                    person with { Pcb = null, Adjustments = null, Leave = [.. person.Leave.Select(l => AsWorkedThen(l, line.UnpaidDays, paidSchedule))] }, context);
                 var now = built.UnpaidDays.GroupBy(d => d.LeaveId).ToDictionary(g => g.Key,
                     g => (Days: g.Sum(d => d.Days), Cost: g.Sum(d => PayrollRunCalculator.RawCost(d, built.Input))));
                 // Cost is what the days are worth at the day rate; Amount is what the run took, which the cap can make less.
@@ -177,6 +178,20 @@ public static class PayrollAdjustments
         }
         return due;
     }
+
+    /// <summary>
+    /// A leave as the paid month sees it. It may have been recorded, or counted again, by another week since, so it costs the days
+    /// that both its week and the month's week work, and every date the run did deduct for it. A change of the working week alone
+    /// is then never a correction. (Seven days means calendar-day leave marked no-show: only the month's week counts.)
+    /// </summary>
+    private static PayrollLeaveRow AsWorkedThen(PayrollLeaveRow leave, IReadOnlyList<PayrollRunUnpaidDay> deducted, WorkSchedule paid) =>
+        leave.CountedWith is not { } recorded || recorded.IsoDays.Length == 7
+            ? leave
+            : leave with
+            {
+                CountedWith = recorded with { DaysMask = recorded.DaysMask & paid.DaysMask },
+                AlreadyDeducted = deducted.Where(d => d.LeaveId == leave.Id).Select(d => d.Date).ToHashSet(),
+            };
 
     /// <summary>
     /// What one leave costs now, less what the run deducted for it. A date that is still unpaid keeps the amount the run

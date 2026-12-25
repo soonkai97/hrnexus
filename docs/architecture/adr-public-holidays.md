@@ -38,5 +38,5 @@
 - A saved year can be emptied but not un-saved, so an emptied year reads as "no holidays" and no longer warns.
 - One calendar per installation: no second state, no per-person substitution.
 - Not built: credit for working on a holiday (the venue is closed), losing holiday pay after an unauthorised absence, half-day holidays.
-- **Open:** payroll chooses the days of unpaid leave by today's working week, while balances use the week the leave was recorded with. They differ only if the company changes its working week while such leave is open. See the phase document's review notes.
+- Payroll counts unpaid leave by the working week it was recorded with, as balances do (owner's decision, 25 Dec 2026). A paid month is compared under the week it was paid with, so a change of the working week alone never produces a correction.
 - To confirm before go-live: counsel questions C1 to C5 and accountant questions P1, P2 and P4 in the phase document.

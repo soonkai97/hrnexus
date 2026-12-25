@@ -201,6 +201,36 @@ public class PayrollInputBuilderTests
         Assert.Equal(6m, b.Input.UnpaidLeave.Sum(d => d.Days));
     }
 
+    /// <summary>WHY: the leave record says how many days it cost. A later change of the working week must not make pay disagree with it, either way.</summary>
+    [Theory]
+    [InlineData(new[] { 1, 2, 3, 4, 5 }, new[] { 1, 2, 3, 4, 5, 6 }, 5)]
+    [InlineData(new[] { 1, 2, 3, 4, 5, 6 }, new[] { 1, 2, 3, 4, 5 }, 6)]
+    public void Leave_costs_the_days_of_the_week_it_was_recorded_with_not_of_todays(int[] recorded, int[] today, int days)
+    {
+        var leave = Leave("unpaid", "2026-06-08", "2026-06-14") with { CountedWith = WorkSchedule.FromIsoDays(recorded, 8m) };
+
+        var b = Build(Person(leave: [leave]), Month(company: WorkSchedule.FromIsoDays(today, 8m)));
+
+        Assert.Equal(days, b.Input.UnpaidLeave.Sum(d => d.Days));
+    }
+
+    [Fact]
+    public void A_single_saturday_recorded_as_a_working_day_is_still_deducted_after_the_week_got_shorter()
+    {
+        var leave = Leave("unpaid", "2026-06-13", hours: 4m) with { CountedWith = WorkSchedule.FromIsoDays([1, 2, 3, 4, 5, 6], 8m) };
+
+        Assert.Equal(0.5m, DaysOn(Build(Person(leave: [leave])), "2026-06-13"));
+    }
+
+    /// <summary>WHY: maternity marked no-show keeps the seven days it was counted by, but a no-show costs working days only.</summary>
+    [Fact]
+    public void Calendar_day_leave_marked_no_show_is_not_deducted_on_weekends()
+    {
+        var leave = Leave("no-show", "2026-06-08", "2026-06-14") with { CountedWith = WorkSchedule.FromIsoDays([1, 2, 3, 4, 5, 6, 7], 8m) };
+
+        Assert.Equal(5m, Build(Person(leave: [leave])).Input.UnpaidLeave.Sum(d => d.Days));
+    }
+
     /// <summary>WHY: a calendar-day type (counted straight through, weekends included) must be charged the same way payroll charges it as the leave module counted it.</summary>
     [Fact]
     public void A_calendar_day_type_that_deducts_pay_counts_every_day_including_the_weekend()

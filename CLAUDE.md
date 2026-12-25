@@ -909,6 +909,10 @@ Rules the leave handlers enforce; each has a test in `LeaveFixesTests` (`docs/pr
   `POST /api/admin/leave/apply-holidays` (both `leave.manage`) show and apply the new hours; the apply request carries the hours that were shown,
   and one that moved refuses the whole batch (409), as does your own leave. A single day on a new holiday becomes 0h and keeps its record. The panel is
   `HolidayDifferencesComponent` on the leave page. Carry-over returns `outOfStep`, the annual leave of the closing year still to be updated.
+- **Payroll counts unpaid leave by the week it was recorded with** (`PayrollInputBuilder.CountedBy`), not today's, so pay agrees with the leave
+  record after a change of the working week (today's week for a row that kept none; a no-show with a seven-day basis came from calendar-day leave
+  and costs working days). When a **paid month** is compared again (`PayrollAdjustments.AsWorkedThen`) a leave costs the days both its week and
+  that month's week work, plus every date the run did deduct for it, so a week change alone is never a correction.
 - **Payroll reads the live calendar** (Phase 7s-d): `PayrollInputBuilder` deducts nothing for a holiday inside unpaid leave of a type that counts
   working days. `MonthContext.Holidays` is null when nobody has entered the year (the run then carries a non-blocking `no-holiday-calendar`
   warning), and empty when the year has none. A draft picks up a calendar change when recalculated; for a locked month the change is
@@ -1273,7 +1277,7 @@ dotnet test
 |---|---|---|---|
 | shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
 | web components | 24 | 685 | ✅ |
-| backend Application.Tests | — | 1174 | ✅ |
+| backend Application.Tests | — | 1185 | ✅ |
 | backend Integration.Tests (Testcontainers) | — | 117 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
 | E2E (Playwright) | 20 | 89 | ✅ |
@@ -1390,7 +1394,7 @@ npx ng test web        --no-watch   # 685 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1309 tests (1174 Application + 117 Integration + 18 Infrastructure)
+dotnet test                          # 1320 tests (1185 Application + 117 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

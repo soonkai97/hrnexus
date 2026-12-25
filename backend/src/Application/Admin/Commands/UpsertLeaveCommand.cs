@@ -95,7 +95,7 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                         throw new ArgumentException($"{def.Label} leave is not available.");
                 }
 
-                // The server owns the hours: working days (Mon-Fri, 8h), never the client's number. A
+                // The server owns the hours: working days less public holidays, never the client's number. A
                 // status-only edit keeps the stored hours, so a row recorded before this rule (for
                 // example a weekend) can still be approved, rejected or marked no-show.
                 var datesOrTimesChanged = existing is null
@@ -109,15 +109,17 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                     && existing.EndDate.Date >= dt.LocalNow.Date
                     && (catalog.Find(existing.LeaveType)?.CountsCalendarDays ?? false) != def.CountsCalendarDays;
                 var recalculated = datesOrTimesChanged || countsDaysDifferently || existing?.Hours is null;
-                var hours = recalculated
-                    ? LeaveHoursCalculator.Calculate(req.StartDate, req.EndDate, req.StartTime, req.EndTime, schedule)
-                    : existing!.Hours!.Value;
+                var counted = recalculated
+                    ? LeaveHoursCalculator.Calculate(req.StartDate, req.EndDate, req.StartTime, req.EndTime, schedule,
+                        await HolidaysForAsync(def, req.StartDate, req.EndDate, ct))
+                    : new CountedLeave(existing!.Hours!.Value, existing.SkippedHolidays);
+                var hours = counted.Hours;
 
                 if (!isRejectedOrCancelled && def.Pool != LeavePools.None)
                 {
                     // Kept hours are split over the years by what they were counted with, not by today's week.
                     var basis = recalculated ? schedule : existing!.CountingBasis ?? schedule;
-                    await EnsureSufficientBalanceAsync(req, def, hours, basis, catalog, policy.Schedule, ct);
+                    await EnsureSufficientBalanceAsync(req, def, counted, basis, catalog, policy.Schedule, ct);
                 }
 
                 await EnsureNoOverlapAsync(req, ct);
@@ -128,7 +130,7 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                     existing.Update(req.LeaveType, req.StartDate, req.EndDate,
                         req.StartTime, req.EndTime, hours,
                         req.Notes, req.Status, req.RejectionReason);
-                    if (recalculated) existing.RecordCountingBasis(schedule);
+                    if (recalculated) existing.RecordCountingBasis(schedule, counted.SkippedHolidays);
                     await db.SaveChangesAsync(ct);
 
                     if (tx != null) { await tx.CommitAsync(ct); tx.Dispose(); tx = null; }
@@ -158,7 +160,7 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                         req.StartDate, req.EndDate,
                         req.StartTime, req.EndTime, hours,
                         req.Notes, id: newLeaveId);
-                    leave.RecordCountingBasis(schedule);
+                    leave.RecordCountingBasis(schedule, counted.SkippedHolidays);
                     if (!resolvedStatus.Equals(AppConstants.Leave.Pending, StringComparison.OrdinalIgnoreCase))
                         leave.Update(req.LeaveType, req.StartDate, req.EndDate,
                             req.StartTime, req.EndTime, hours,
@@ -288,17 +290,32 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                 "You cannot approve or reject your own leave request. Ask another approver.");
     }
 
+    /// <summary>
+    /// The public holidays a leave of this type is not charged for. A type that counts calendar days (maternity,
+    /// paternity) runs through them. Read inside the Serializable transaction, like the catalogue.
+    /// </summary>
+    private async Task<IReadOnlyCollection<DateOnly>> HolidaysForAsync(LeaveTypeDefinition def, DateTime start, DateTime end, CancellationToken ct)
+    {
+        if (def.CountsCalendarDays) return [];
+        var from = DateOnly.FromDateTime(start);
+        var to = DateOnly.FromDateTime(end);
+        return await db.HolidayCalendars.AsNoTracking()
+            .Where(c => c.Year >= from.Year && c.Year <= to.Year)
+            .SelectMany(c => c.Holidays).Where(h => h.Date >= from && h.Date <= to)
+            .Select(h => h.Date).ToListAsync(ct);
+    }
+
     /// <summary>Throws if the request would exceed the balance the type is charged to: the person's annual
     /// (incl. emergency) or sick entitlement, or the type's own company-wide allowance. A request that crosses
     /// 31 Dec / 1 Jan is checked per year, by the share of its hours that falls in each year
     /// (split by <paramref name="basis"/>, the schedule those hours were counted with).
     /// Runs inside the Serializable transaction so the read can't race a concurrent insert.</summary>
-    private async Task EnsureSufficientBalanceAsync(UpsertLeaveCommand req, LeaveTypeDefinition def, decimal hours,
+    private async Task EnsureSufficientBalanceAsync(UpsertLeaveCommand req, LeaveTypeDefinition def, CountedLeave counted,
         WorkSchedule basis, LeaveCatalog catalog, WorkSchedule company, CancellationToken ct)
     {
         var poolName = def.Pool == LeavePools.Own ? def.Label.ToLowerInvariant() : def.Pool;
         var poolKeys = catalog.PoolKeys(def);
-        var request = new LeaveRow(def.Key, req.StartDate, req.EndDate, hours, basis.DaysMask, basis.WorkdayHours);
+        var request = new LeaveRow(def.Key, req.StartDate, req.EndDate, counted.Hours, basis.DaysMask, basis.WorkdayHours, counted.SkippedHolidays);
 
         for (var year = req.StartDate.Year; year <= req.EndDate.Year; year++)
         {
@@ -330,7 +347,7 @@ public class UpsertLeaveCommandHandler(IAppDbContext db, INotificationHub notifH
                          && l.Status != AppConstants.Leave.Rejected
                          && l.Status != AppConstants.Leave.Cancelled
                          && l.Id != (req.Id ?? Guid.Empty))
-                .Select(l => new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours, l.CountedDaysMask, l.CountedDayHours))
+                .Select(l => new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours, l.CountedDaysMask, l.CountedDayHours, l.SkippedHolidays))
                 .ToListAsync(ct);
             var usedHours = others.Sum(l => LeaveBalanceCalculator.HoursInYear(catalog, company, l, year));
 

@@ -250,6 +250,153 @@ public class LeaveStoredHoursTests
         Assert.Equal(16m, (await Balance(db, staff.Id, 2027)).AnnualUsed);
     }
 
+    // ── public holidays (7s-c1) ───────────────────────────────────────────────
+
+    private static async Task SetHolidays(TestDbContext db, int year, params DateOnly[] dates)
+    {
+        db.ChangeTracker.Clear();
+        var calendar = await db.HolidayCalendars.Include(c => c.Holidays).FirstOrDefaultAsync(c => c.Year == year);
+        if (calendar is null) db.HolidayCalendars.Add(calendar = E.HolidayCalendar.Create(year));
+        calendar.Replace(dates.Select(d => (d, "Holiday")), "test");
+        await db.SaveChangesAsync();
+    }
+
+    private static readonly DateOnly Wednesday = new(2026, 11, 25);
+
+    [Fact]
+    public async Task Apply_AcrossAHoliday_ChargesOneDayLess_AndSaysWhichDay()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        await SetHolidays(db, 2026, Wednesday);
+
+        var id = await Apply(db, staff.Id, D(2026, 11, 23), D(2026, 11, 27));
+
+        var leave = await Stored(db, id);
+        Assert.Equal(32m, leave.Hours);
+        Assert.Equal([Wednesday], leave.SkippedHolidays);
+        Assert.Equal(32m, (await Balance(db, staff.Id, 2026)).AnnualUsed);
+        var listed = await new GetLeaveQueryHandler(db).Handle(new GetLeaveQuery(staff.Id, null, null), CancellationToken.None);
+        Assert.Equal(["2026-11-25"], Assert.Single(listed.Items).SkippedHolidays);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // a seven-day company counts the same days as maternity, but only maternity ignores holidays
+    public async Task Apply_ForConsecutiveDayLeave_ChargesTheHolidayToo(bool sevenDayWeek)
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        if (sevenDayWeek) await SetWorkingWeek(db, [1, 2, 3, 4, 5, 6, 7]);
+        await SetHolidays(db, 2026, Wednesday);
+
+        var id = await Handler(db).Handle(new UpsertLeaveCommand(null, staff.Id, "maternity", D(2026, 11, 23), D(2026, 11, 29),
+            null, null, null, null, "pending"), CancellationToken.None);
+
+        var leave = await Stored(db, id);
+        Assert.Equal(56m, leave.Hours);
+        Assert.Empty(leave.SkippedHolidays);
+    }
+
+    [Fact]
+    public async Task Apply_OnlyForAHoliday_IsRefusedWithTheReason()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        await SetHolidays(db, 2026, Wednesday);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => Apply(db, staff.Id, D(2026, 11, 25), D(2026, 11, 25)));
+
+        Assert.Contains("public holiday", ex.Message);
+    }
+
+    [Fact]
+    public async Task Apply_AcrossNewYear_ReadsBothYearsCalendars_AndEachYearCarriesItsOwnShare()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db, annual2026: 24m, annual2027: 16m);   // exactly what is left once both holidays are skipped
+        await SetHolidays(db, 2026, new DateOnly(2026, 12, 30));
+        await SetHolidays(db, 2027, new DateOnly(2027, 1, 1));
+
+        await Apply(db, staff.Id, D(2026, 12, 28), D(2027, 1, 5));
+
+        Assert.Equal(24m, (await Balance(db, staff.Id, 2026)).AnnualUsed);
+        Assert.Equal(16m, (await Balance(db, staff.Id, 2027)).AnnualUsed);
+        var everyone = await new GetAllLeaveBalancesQueryHandler(db, new Clock()).Handle(new GetAllLeaveBalancesQuery(2026), CancellationToken.None);
+        Assert.Equal(24m, Assert.Single(everyone).AnnualUsed);
+        var summary = await new GetLeaveSummaryQueryHandler(db, new Clock()).Handle(new GetLeaveSummaryQuery(2026), CancellationToken.None);
+        Assert.Equal(24m, Assert.Single(summary).AnnualUsed);
+    }
+
+    [Fact]
+    public async Task CarryOver_OfLeaveAcrossNewYear_LeavesTheSkippedHolidayWithThePerson()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db, annual2026: 100m);
+        await SetWorkingWeek(db, MonToFri);
+        await SetHolidays(db, 2026, new DateOnly(2026, 12, 30));
+        await Apply(db, staff.Id, D(2026, 12, 28), D(2027, 1, 5));   // 24h of it in 2026
+
+        await new CarryOverLeaveEntitlementCommandHandler(db)
+            .Handle(new CarryOverLeaveEntitlementCommand(2026, 2027), CancellationToken.None);
+
+        Assert.Equal(76m, (await db.LeaveEntitlements.FirstAsync(e => e.EmployeeId == staff.Id && e.Year == 2027)).CarryOverHours);
+    }
+
+    [Fact]
+    public async Task SavingACalendar_MovesNoLeaveAlreadyRecorded_NotEvenWhenItsStatusChanges()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        var before = await Apply(db, staff.Id, D(2026, 11, 23), D(2026, 11, 27));
+        await SetHolidays(db, 2026, new DateOnly(2026, 12, 2));
+        var skipped = await Apply(db, staff.Id, D(2026, 11, 30), D(2026, 12, 4));
+
+        await SetHolidays(db, 2026, Wednesday);   // the first leave now has a holiday in it and the second no longer has
+        await Edit(db, await Stored(db, before), "approved");
+        await Edit(db, await Stored(db, skipped), "approved");
+
+        var first = await Stored(db, before);
+        Assert.Equal(40m, first.Hours);
+        Assert.Empty(first.SkippedHolidays);
+        var second = await Stored(db, skipped);
+        Assert.Equal(32m, second.Hours);
+        Assert.Equal([new DateOnly(2026, 12, 2)], second.SkippedHolidays);
+    }
+
+    [Fact]
+    public async Task Approving_LeaveAcrossNewYear_ChecksEachYearWithTheHolidaysItSkipped()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db, annual2026: 24m, annual2027: 24m);
+        await SetHolidays(db, 2026, new DateOnly(2026, 12, 30));
+        var id = await Apply(db, staff.Id, D(2026, 12, 28), D(2027, 1, 5));
+        await SetHolidays(db, 2026);   // the calendar changed since; the stored split must not
+
+        await Edit(db, await Stored(db, id), "approved");
+
+        Assert.Equal("approved", (await Stored(db, id)).Status);
+    }
+
+    [Fact]
+    public async Task ChangingTheDatesOrToConsecutiveDayLeave_CountsTheHolidaysAgain()
+    {
+        await using var db = CreateDb();
+        var staff = await AddStaff(db);
+        await SetHolidays(db, 2026, Wednesday);
+        var id = await Apply(db, staff.Id, D(2026, 11, 23), D(2026, 11, 24));
+
+        await Edit(db, await Stored(db, id), "pending", end: D(2026, 11, 27));
+        var longer = await Stored(db, id);
+        Assert.Equal(32m, longer.Hours);
+        Assert.Equal([Wednesday], longer.SkippedHolidays);
+
+        await Edit(db, longer, "pending", type: "maternity");
+        var retyped = await Stored(db, id);
+        Assert.Equal(40m, retyped.Hours);
+        Assert.Empty(retyped.SkippedHolidays);
+    }
+
     // ── an own allowance is a number of days ──────────────────────────────────
 
     private static Task<Guid> Hospitalisation(TestDbContext db, Guid staffId, DateTime start, DateTime end) =>

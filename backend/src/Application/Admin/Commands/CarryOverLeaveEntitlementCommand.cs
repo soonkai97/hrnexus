@@ -61,7 +61,7 @@ public class CarryOverLeaveEntitlementCommandHandler(IAppDbContext db)
                          && l.EndDate   >= fromYearStart
                          && l.Status != "rejected"
                          && l.Status != "cancelled")
-                .Select(l => new { l.EmployeeId, Row = new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours, l.CountedDaysMask, l.CountedDayHours) })
+                .Select(l => new { l.EmployeeId, Row = new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours, l.CountedDaysMask, l.CountedDayHours, l.SkippedHolidays) })
                 .ToListAsync(ct);
             // Only the share of each leave that falls in the closing year counts as used in it.
             var usedByEmployee = fromYearLeaves

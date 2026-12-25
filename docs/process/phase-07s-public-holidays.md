@@ -1,7 +1,7 @@
 # Phase 7s: Public holiday calendar
 
-> **Status:** `Draft` (plan only; no code until the questions marked "blocks" are answered or their assumed answers accepted)
-> **Created:** 2026-12-22 | **Updated:** 2026-12-22
+> **Status:** `In progress`: 7s-a, 7s-b and 7s-c1 are built, on the assumed answers to the counsel questions C1 to C3 (still to be confirmed before go-live)
+> **Created:** 2026-12-22 | **Updated:** 2026-12-25
 > **Depends on:** Phases 7l, 7m, 7q and 8 (all merged)
 > **Why now:** public holidays were never modelled (deferred by 7l, 7m, 7q and 8). A holiday inside annual leave is charged to the balance, and a holiday inside unpaid leave is deducted from pay. Both must be fixed before payroll goes live.
 

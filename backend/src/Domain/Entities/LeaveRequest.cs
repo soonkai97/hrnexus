@@ -81,6 +81,15 @@ public class LeaveRequest
         SkippedHolidays = skippedHolidays;
     }
 
+    /// <summary>Gives open leave the hours it costs by the holiday calendar; its dates, times, type and status stay.</summary>
+    public void ApplyHolidays(decimal hours, WorkSchedule countedWith, DateOnly[] skippedHolidays)
+    {
+        if (Status is not (AppConstants.Leave.Pending or AppConstants.Leave.Approved))
+            throw new InvalidOperationException($"A {Status} leave request cannot be edited.");
+        Hours = hours;
+        RecordCountingBasis(countedWith, skippedHolidays);
+    }
+
     public void Cancel()
     {
         // Unlike Update, cancelling twice is an error rather than a no-op.

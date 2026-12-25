@@ -1,0 +1,88 @@
+@if (items().length > 0) {
+  <section class="differences" aria-label="Leave to update for public holidays">
+    <button
+      type="button"
+      class="differences-head"
+      [attr.aria-expanded]="expanded()"
+      (click)="expanded.set(!expanded())"
+    >
+      <i class="pi pi-calendar" aria-hidden="true"></i>
+      <span class="differences-title">
+        {{ total() }} leave request(s) do not match the public holidays
+      </span>
+      <span class="differences-desc">
+        The holidays changed after this leave was recorded. Check the new hours and update them.
+      </span>
+      <i [class]="expanded() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" aria-hidden="true"></i>
+    </button>
+
+    @if (expanded()) {
+      <div class="differences-body">
+        <div class="nc-card-grid">
+          @for (item of items(); track item.id) {
+            <article class="nc-card">
+              <div class="nc-card-head">
+                <div class="who">
+                  <div class="nc-card-title">{{ item.staffName }}</div>
+                  <div class="nc-card-sub">
+                    {{ item.startDate | date: 'd MMM y'
+                    }}{{
+                      item.startDate !== item.endDate
+                        ? ' to ' + (item.endDate | date: 'd MMM y')
+                        : ''
+                    }}
+                  </div>
+                </div>
+                <p-tag
+                  [value]="typeSvc.label(item.leaveType)"
+                  [severity]="typeSvc.severity(item.leaveType)"
+                />
+              </div>
+              <p class="hours">
+                {{ item.hours }}h
+                <i class="pi pi-arrow-right" aria-label="becomes"></i>
+                <strong>{{ item.newHours }}h</strong>
+              </p>
+              <p class="reason">{{ reason(item) }}</p>
+              @if (item.overBalance) {
+                <p class="over">
+                  <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                  Can go over this person's balance
+                </p>
+              }
+              <div class="nc-card-foot">
+                @if (isOwn(item)) {
+                  <span class="reason">Your own leave: ask another administrator.</span>
+                } @else {
+                  <p-button
+                    label="Update"
+                    size="small"
+                    severity="secondary"
+                    [outlined]="true"
+                    [disabled]="saving()"
+                    (onClick)="apply([item])"
+                  />
+                }
+              </div>
+            </article>
+          }
+        </div>
+        <div class="differences-foot">
+          @if (total() > items().length) {
+            <span class="reason">
+              Showing the first {{ items().length }} of {{ total() }}. Update these to see the rest.
+            </span>
+          }
+          @if (changeable().length > 1) {
+            <p-button
+              [label]="'Update all ' + changeable().length"
+              [loading]="saving()"
+              [disabled]="saving()"
+              (onClick)="apply(changeable())"
+            />
+          }
+        </div>
+      </div>
+    }
+  </section>
+}

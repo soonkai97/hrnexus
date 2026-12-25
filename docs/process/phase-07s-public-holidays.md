@@ -89,12 +89,12 @@ Read from the Attorney General's Chambers online text of the Employment Act 1955
 
 A pending or approved request of a working-day type is **out of step** when its `SkippedHolidays` differ from the calendar's holidays on the working days **of its stored basis**. Rows with no stored hours are left out.
 
-- `GET /api/leave/holiday-differences` and `POST /api/leave/apply-holidays` (both `leave.manage`). The leave page shows the count, with old and new hours per request. This also catches leave booked before next year's calendar was entered.
+- (Built in 7s-f.) `GET /api/admin/leave/holiday-differences` and `POST /api/admin/leave/apply-holidays` (both `leave.manage`), next to the other administrator leave routes. The leave page shows the count, with old and new hours per request. This also catches leave booked before next year's calendar was entered.
 - New hours: stored hours minus one stored day for each new holiday, plus one for each removed, never below 0. A single-day request on a new holiday becomes 0h and keeps its record; a restored one is recalculated from its times on the stored basis.
 - The apply request carries the new hours shown for each leave. If the server's figure differs (the calendar was edited in between), the whole batch is refused with 409.
 - Applying follows the bulk pattern: at most 100, one save, one audit row each (old and new hours), the owner is notified without naming a sensitive type. Your own leave is refused, as for no-show.
 - A removed holiday can push a balance over its limit. The preview says so; the balance shows 0 remaining.
-- Carry-over already run for a past year is not run again; the administrator raises the next year's entitlement by hand. The carry-over action warns when the closing year still has out-of-step leave.
+- Carry-over already run for a past year is not run again; the administrator raises the next year's entitlement by hand. The carry-over response counts the closing year's annual leave still out of step (`outOfStep`); the app has no carry-over button yet, so nothing shows it.
 
 ### Payroll
 

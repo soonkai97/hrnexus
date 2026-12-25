@@ -104,6 +104,7 @@ public static class AppConstants
         public const string LeaveApproved  = "leave_approved";
         public const string LeaveRejected  = "leave_rejected";
         public const string LeavePending   = "leave_pending";
+        public const string LeaveUpdated   = "leave_updated";
     }
 
     // ── Auth cookies ─────────────────────────────────────────────────────────────

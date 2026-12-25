@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HRNexus.Domain.Entities;
+using HRNexus.Domain.Policy;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace HRNexus.Integration.Tests;
@@ -100,6 +103,52 @@ public class PublicHolidayEndpointsTests(PostgresFixture fx) : IAsyncLifetime
         var year = await ReadAsync(admin, 2072);
         Assert.Equal(2, year.GetProperty("version").GetInt32());
         Assert.Equal([("2072-05-01", "Labour Day"), ("2072-09-16", "Malaysia Day")], Days(year));
+    }
+
+    /// <summary>WHY: saving a calendar moves no leave; the change is a separate step with its own permission, and works once.</summary>
+    [Fact]
+    public async Task LeaveOutOfStep_IsListedAndAppliedOnce_OnlyByLeaveManage()
+    {
+        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.11.6");
+        var staffId = await HireEmployeeAsync(admin);
+        var employee = await LoginAsync(staffId, "Test@1234", "10.0.11.7");
+        Guid leaveId;
+        await using (var db = fx.NewDb())
+        {
+            var (monday, friday) = (new DateTime(2076, 5, 4, 0, 0, 0, DateTimeKind.Utc), new DateTime(2076, 5, 8, 0, 0, 0, DateTimeKind.Utc));
+            var owner = await db.Staff.SingleAsync(s => s.StaffId == staffId);
+            var leave = LeaveRequest.Create(owner.Id, "annual", monday, friday, null, null, 40m, null);
+            leave.RecordCountingBasis(new WorkSchedule(0b0011111, 8m), []);
+            db.LeaveRequests.Add(leave);
+            await db.SaveChangesAsync();
+            leaveId = leave.Id;
+        }
+        Assert.Equal(HttpStatusCode.OK,
+            (await admin.PutAsJsonAsync("/api/public-holidays/2076", Body(0, ("2076-05-06", "Founders Day")))).StatusCode);
+        async Task<JsonElement[]> ListedAsync() =>
+            [.. JsonDocument.Parse(await admin.GetStringAsync("/api/admin/leave/holiday-differences")).RootElement.GetProperty("items")
+                .EnumerateArray().Where(i => i.GetProperty("id").GetGuid() == leaveId)];
+        Task<HttpResponseMessage> Apply(HttpClient client, decimal hours) =>
+            client.PostAsJsonAsync("/api/admin/leave/apply-holidays", new { items = new[] { new { id = leaveId, hours } } });
+
+        var item = Assert.Single(await ListedAsync());
+        Assert.Equal((40m, 32m), (item.GetProperty("hours").GetDecimal(), item.GetProperty("newHours").GetDecimal()));
+        Assert.Equal("2076-05-06", item.GetProperty("added")[0].GetProperty("date").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await employee.GetAsync("/api/admin/leave/holiday-differences")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Apply(employee, 32m)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Apply(admin, 24m)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/admin/leave/apply-holidays", new { })).StatusCode);
+
+        // Two administrators press the button together: it happens once.
+        var both = await Task.WhenAll(Apply(admin, 32m), Apply(admin, 32m));
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], both.Select(r => r.StatusCode).Order());
+
+        Assert.Empty(await ListedAsync());
+        await using var after = fx.NewDb();
+        var saved = await after.LeaveRequests.SingleAsync(l => l.Id == leaveId);
+        Assert.Equal((32m, new DateOnly(2076, 5, 6)), (saved.Hours, Assert.Single(saved.SkippedHolidays)));
+        Assert.Equal(1, await after.AuditLogs.CountAsync(a => a.EntityId == leaveId.ToString() && a.Action == "HolidaysApplied"));
+        Assert.Equal(1, await after.Notifications.CountAsync(n => n.RelatedId == leaveId.ToString()));
     }
 
     [Fact]

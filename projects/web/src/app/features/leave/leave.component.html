@@ -93,6 +93,8 @@
   <!-- â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• RECORDS TAB â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• -->
   @if (tab() === 'records') {
 
+    <app-holiday-differences (applied)="onHolidaysApplied()" />
+
     <!-- Overdue pending banner -->
     @if (overdueLeaves().length > 0) {
       <div class="overdue-banner">

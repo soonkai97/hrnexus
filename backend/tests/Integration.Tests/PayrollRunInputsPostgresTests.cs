@@ -1,5 +1,6 @@
 using HRNexus.Application.Payroll;
 using HRNexus.Domain.Entities;
+using HRNexus.Domain.Policy;
 using HRNexus.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -62,6 +63,36 @@ public class PayrollRunInputsPostgresTests(PostgresFixture fx)
         Assert.Contains(result.Lines, l => l.Type == "allowance" && l.Amount == 150m);
         var repayment = Assert.Single(result.Lines, l => l.Section == HRNexus.Domain.Payroll.LineSection.OtherDeduction);
         Assert.Equal(178.55m, repayment.Amount);                                 // 500 - 321.45 still owed, below the 200 schedule
+    }
+
+    /// <summary>WHY: holidays are stored as dates and leave as timestamps; a shift of one day between them would pay the wrong day.</summary>
+    [Fact]
+    public async Task A_holiday_read_from_the_database_is_the_day_left_out_of_the_deduction()
+    {
+        await using var db = await FreshAsync();
+        var eve = Staff.Create("EVE1", "Eve", "Tan", null, "hash", [], dateOfBirth: new DateTime(1990, 3, 4));
+        eve.SetEmployment("citizen", new DateOnly(2024, 1, 1), null);
+        db.Staff.Add(eve);
+        db.SalaryProfiles.Add(SalaryProfile.Create(eve.Id, new DateOnly(2024, 1, 1), 2600m, "monthly", null, null, null));
+        var leave = LeaveRequest.Create(eve.Id, "unpaid", new DateTime(2026, 6, 8), new DateTime(2026, 6, 10), null, null, 16m, null);
+        leave.Update("unpaid", new DateTime(2026, 6, 8), new DateTime(2026, 6, 10), null, null, 16m, null, "approved");
+        leave.RecordCountingBasis(WorkSchedule.Default, [new DateOnly(2026, 6, 9)]);
+        db.LeaveRequests.Add(leave);
+        var calendar = HolidayCalendar.Create(2026);
+        calendar.Replace([(new DateOnly(2026, 6, 9), "Founders Day")], null);
+        db.HolidayCalendars.Add(calendar);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var loaded = await PayrollRunInputs.LoadAsync(db, 2026, 6, CancellationToken.None);
+
+        var person = Assert.Single(loaded.People);
+        var row = Assert.Single(person.Leave);
+        Assert.Equal(WorkSchedule.Default, row.CountedWith);
+        Assert.Equal([new DateOnly(2026, 6, 9)], row.SkippedHolidays);
+        var result = PayrollRunCalculator.Calculate(person, loaded.Month);
+        Assert.Equal([new DateOnly(2026, 6, 8), new DateOnly(2026, 6, 10)], result.UnpaidDays.Select(d => d.Date));
+        Assert.DoesNotContain(result.Warnings, w => w.Code == "no-holiday-calendar");
     }
 
     [Fact]

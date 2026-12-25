@@ -62,7 +62,7 @@ public static class PayrollAdjustments
         {
             var loaded = await PayrollRunInputs.LoadAsync(db, source.Year, source.Month, ct);
             // The month is compared under the settings it was paid with, so a later change of the divisor, the working week or the
-            // day length cannot turn into corrections. (A change to which leave types cost pay is not pinned: the preparer decides.)
+            // day length cannot turn into corrections. (A change to which leave types cost pay, or to the public holidays, is not pinned: the preparer decides.)
             var paidSchedule = new WorkSchedule(source.WorkingDaysMask != 0 ? source.WorkingDaysMask : loaded.Month.Company.DaysMask, source.HoursPerWorkingDay);
             var context = loaded.Month with { Divisor = source.Divisor, Company = paidSchedule };
             var people = loaded.People.ToDictionary(p => p.EmployeeId);
@@ -121,7 +121,7 @@ public static class PayrollAdjustments
                     .Where(a => a.Status == PayrollAdjustmentStatus.Dismissed).ToList();
                 var wouldTakeNow = Math.Min(MoneyRounding.Round(costNow, RoundingRule.NearestCent), basic);
                 due.AddRange(HeldToTheCap(offers,
-                    refundRoom:   taken - wouldTakeNow + standing.Where(a => !a.IsRefund).Sum(a => a.Amount)
+                    refundRoom: taken - wouldTakeNow + standing.Where(a => !a.IsRefund).Sum(a => a.Amount)
                                                       - standing.Where(a => a.IsRefund).Sum(a => a.Amount),
                     recoveryRoom: wouldTakeNow - taken - standing.Where(a => !a.IsRefund).Sum(a => a.Amount),
                     fullWhenLocked));

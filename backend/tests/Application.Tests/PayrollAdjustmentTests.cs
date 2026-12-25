@@ -157,6 +157,65 @@ public class PayrollAdjustmentTests
         Assert.Empty(await AdjustmentsAsync(c, november));
     }
 
+    // ── public holidays entered or removed after the lock ─────────────────────────
+
+    private static async Task SaveHolidaysAsync(Ctx c, params int[] octoberDays)
+    {
+        var calendar = await c.Kit.Db.HolidayCalendars.Include(h => h.Holidays).SingleOrDefaultAsync(h => h.Year == 2026);
+        if (calendar is null) c.Kit.Db.HolidayCalendars.Add(calendar = E.HolidayCalendar.Create(2026));
+        calendar.Replace(octoberDays.Select(d => (new DateOnly(2026, 10, d), "Founders Day")), null);
+        await c.Kit.Db.SaveChangesAsync();
+    }
+
+    /// <summary>WHY: the holiday was owed when the month was paid, so entering it late gives the day back, once.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_holiday_entered_after_the_lock_is_offered_once_as_a_refund(bool keep)
+    {
+        var (c, _, _) = await LockedOctoberAsync(leaveBeforeLock: true);
+        await SaveHolidaysAsync(c, 7);
+
+        var november = await Start(c, 2026, 11);
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+        Assert.Equal(("refund", 1m, Day), (a.Kind, a.Days, a.Amount));
+
+        await Decide(c, november, a.Id, keep);
+        await LockAsync(c, november);
+        Assert.Empty(await AdjustmentsAsync(c, await Start(c, 2026, 12)));
+    }
+
+    [Fact]
+    public async Task A_holiday_removed_after_the_lock_is_offered_as_a_recovery()
+    {
+        var c = await CompanyAsync();
+        await SaveHolidaysAsync(c, 7);
+        await UnpaidRangeAsync(c, new DateTime(2026, 10, 6), new DateTime(2026, 10, 8));
+        var october = await Start(c, 2026, 10);
+        await LockAsync(c, october);
+        await SaveHolidaysAsync(c);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, await Start(c, 2026, 11)));
+
+        Assert.Equal(("recovery", 1m, Day), (a.Kind, a.Days, a.Amount));
+    }
+
+    /// <summary>WHY: 27 unpaid days cost no more than the basic, and so do 26: giving one back would pay someone who worked no day.</summary>
+    [Fact]
+    public async Task A_late_holiday_in_a_full_month_of_unpaid_leave_offers_no_refund_until_the_month_costs_less_than_the_basic()
+    {
+        var (c, _) = await LockedMonSatOctoberAsync(unpaidUpTo: 31);
+        await SaveHolidaysAsync(c, 7);
+        var november = await Start(c, 2026, 11);
+        Assert.Empty(await AdjustmentsAsync(c, november));
+
+        await SaveHolidaysAsync(c, 7, 8);   // 25 days cost 2884.62
+        await Recalculate(c, november);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+        Assert.Equal(("refund", Day), (a.Kind, a.Amount));
+    }
+
     // ── deciding ─────────────────────────────────────────────────────────────────
 
     [Fact]

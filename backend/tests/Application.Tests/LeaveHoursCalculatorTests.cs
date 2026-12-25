@@ -32,6 +32,11 @@ public class LeaveHoursCalculatorTests
             ? WorkSchedule.FromIsoDays(s.GetProperty("days").EnumerateArray().Select(d => d.GetInt32()).ToArray(), s.GetProperty("hours").GetDecimal())
             : WorkSchedule.Default;
 
+    private static DateOnly[] DatesOf(JsonElement c, string name) =>
+        c.TryGetProperty(name, out var h) ? [.. h.EnumerateArray().Select(d => DateOnly.Parse(d.GetString()!))] : [];
+
+    private static DateOnly[] HolidaysOf(JsonElement c) => DatesOf(c, "holidays");
+
     private static TheoryData<string> Names(string section)
     {
         var data = new TheoryData<string>();
@@ -45,6 +50,9 @@ public class LeaveHoursCalculatorTests
     public static TheoryData<string> ScheduledInYearCases() => Names("scheduledInYear");
     public static TheoryData<string> StoredInYearCases() => Names("storedInYear");
 
+    public static TheoryData<string> HolidayCases() => Names("holidays");
+    public static TheoryData<string> HolidayInYearCases() => Names("holidaysInYear");
+
     private static void AssertCalculate(JsonElement c)
     {
         var start = Date(Str(c, "start")!);
@@ -53,12 +61,13 @@ public class LeaveHoursCalculatorTests
 
         if (c.TryGetProperty("error", out _))
         {
-            Assert.Throws<ArgumentException>(() => LeaveHoursCalculator.Calculate(start, end, Str(c, "startTime"), Str(c, "endTime"), schedule));
+            Assert.Throws<ArgumentException>(() => LeaveHoursCalculator.Calculate(start, end, Str(c, "startTime"), Str(c, "endTime"), schedule, HolidaysOf(c)));
             return;
         }
 
-        Assert.Equal(c.GetProperty("hours").GetDecimal(),
-            LeaveHoursCalculator.Calculate(start, end, Str(c, "startTime"), Str(c, "endTime"), schedule));
+        var counted = LeaveHoursCalculator.Calculate(start, end, Str(c, "startTime"), Str(c, "endTime"), schedule, HolidaysOf(c));
+        Assert.Equal(c.GetProperty("hours").GetDecimal(), counted.Hours);
+        Assert.Equal(DatesOf(c, "skipped"), counted.SkippedHolidays);
     }
 
     private static void AssertInYear(JsonElement c)
@@ -66,10 +75,10 @@ public class LeaveHoursCalculatorTests
         var start = Date(Str(c, "start")!);
         var end = Date(Str(c, "end")!);
         var schedule = ScheduleOf(c);
-        var total = LeaveHoursCalculator.Calculate(start, end, Str(c, "startTime"), Str(c, "endTime"), schedule);
+        var total = LeaveHoursCalculator.Calculate(start, end, Str(c, "startTime"), Str(c, "endTime"), schedule, HolidaysOf(c));
 
         Assert.Equal(c.GetProperty("hours").GetDecimal(),
-            LeaveHoursCalculator.HoursInYear(start, end, total, c.GetProperty("year").GetInt32(), schedule));
+            LeaveHoursCalculator.HoursInYear(start, end, total.Hours, c.GetProperty("year").GetInt32(), schedule, total.SkippedHolidays));
     }
 
     [Theory]
@@ -92,6 +101,16 @@ public class LeaveHoursCalculatorTests
     public void HoursInYear_FollowsTheCompanyScheduleVectors(string name) =>
         AssertInYear(Fixture().GetProperty("scheduledInYear").EnumerateArray().Single(x => x.GetProperty("name").GetString() == name));
 
+    [Theory]
+    [MemberData(nameof(HolidayCases))]
+    public void Calculate_FollowsTheHolidayVectors(string name) =>
+        AssertCalculate(Fixture().GetProperty("holidays").EnumerateArray().Single(x => x.GetProperty("name").GetString() == name));
+
+    [Theory]
+    [MemberData(nameof(HolidayInYearCases))]
+    public void HoursInYear_FollowsTheHolidayVectors(string name) =>
+        AssertInYear(Fixture().GetProperty("holidaysInYear").EnumerateArray().Single(x => x.GetProperty("name").GetString() == name));
+
     /// <summary>"schedule" here is the basis the stored hours were counted with, not today's policy.</summary>
     [Theory]
     [MemberData(nameof(StoredInYearCases))]
@@ -101,14 +120,14 @@ public class LeaveHoursCalculatorTests
 
         Assert.Equal(c.GetProperty("hours").GetDecimal(),
             LeaveHoursCalculator.HoursInYear(Date(Str(c, "start")!), Date(Str(c, "end")!),
-                c.GetProperty("storedHours").GetDecimal(), c.GetProperty("year").GetInt32(), ScheduleOf(c)));
+                c.GetProperty("storedHours").GetDecimal(), c.GetProperty("year").GetInt32(), ScheduleOf(c), []));
     }
 
     [Fact]
     public void HoursInYear_ForALegacyRowWithoutStoredHours_FallsBackToTheWorkingDayRule()
     {
         // Rows created before hours were stored have Hours = null; they must still be chargeable.
-        Assert.Equal(40m, LeaveHoursCalculator.HoursInYear(Date("2026-06-01"), Date("2026-06-05"), null, 2026, WorkSchedule.Default));
+        Assert.Equal(40m, LeaveHoursCalculator.HoursInYear(Date("2026-06-01"), Date("2026-06-05"), null, 2026, WorkSchedule.Default, []));
     }
 
     [Fact]

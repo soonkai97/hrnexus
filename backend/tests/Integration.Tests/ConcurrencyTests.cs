@@ -133,6 +133,32 @@ public class ConcurrencyTests(PostgresFixture fx)
         Assert.True(approvedHours <= 8m, $"Overdraw! approved={approvedHours}h exceeds 8h entitlement.");
     }
 
+    // ── Phase 7s-c1: holidays are read from, and the skipped ones stored in, real Postgres ────────
+    [Fact]
+    public async Task LeaveAcrossAHoliday_StoresTheSkippedDate_AndTheListReturnsIt()
+    {
+        var empId = await SeedStaffWithRoleAsync("LEAVE03");
+        await using (var seed = fx.NewDb())
+        {
+            var calendar = E.HolidayCalendar.Create(2025);
+            calendar.Replace([(new DateOnly(2025, 6, 4), "Holiday")], "test");
+            seed.HolidayCalendars.Add(calendar);
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var db = fx.NewDb())
+            await new UpsertLeaveCommandHandler(db, new NullHub(), new NullPush(), new NullAudit(), new FixedClock()).Handle(
+                new UpsertLeaveCommand(null, empId, AppConstants.Leave.Unpaid, new DateTime(2025, 6, 2, 0, 0, 0, DateTimeKind.Utc),
+                    new DateTime(2025, 6, 6, 0, 0, 0, DateTimeKind.Utc), null, null, null, null, AppConstants.Leave.Approved,
+                    SkipAdvanceNotice: true), CancellationToken.None);
+
+        await using var verify = fx.NewDb();
+        var listed = Assert.Single((await new HRNexus.Application.Admin.Queries.GetLeaveQueryHandler(verify).Handle(
+            new HRNexus.Application.Admin.Queries.GetLeaveQuery(empId, null, null), CancellationToken.None)).Items);
+        Assert.Equal(32m, listed.Hours);
+        Assert.Equal(["2025-06-04"], listed.SkippedHolidays);
+    }
+
     // ── Phase 7l (D5): the same guarantee when requests straddle New Year ────────
     [Fact]
     public async Task CrossYearBalance_SerializableStillAllowsOnlyOneOverdrawingRequest()
@@ -173,7 +199,7 @@ public class ConcurrencyTests(PostgresFixture fx)
             .Where(l => l.EmployeeId == empId && l.Status == AppConstants.Leave.Approved)
             .Select(l => new { l.StartDate, l.EndDate, l.Hours })
             .ToListAsync();
-        var used2026 = leaves.Sum(l => HRNexus.Application.Leave.LeaveHoursCalculator.HoursInYear(l.StartDate, l.EndDate, l.Hours, 2026, HRNexus.Domain.Policy.WorkSchedule.Default));
+        var used2026 = leaves.Sum(l => HRNexus.Application.Leave.LeaveHoursCalculator.HoursInYear(l.StartDate, l.EndDate, l.Hours, 2026, HRNexus.Domain.Policy.WorkSchedule.Default, []));
         Assert.True(used2026 <= 28m, $"Overdraw! {used2026}h of 2026 used, entitlement is 28h.");
     }
 }

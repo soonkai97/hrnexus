@@ -1,4 +1,5 @@
-﻿using HRNexus.Application.Common;
+﻿using System.Globalization;
+using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ public record GetLeaveQuery(
     int       Page      = 1,
     int       PageSize  = 10) : IRequest<PagedResult<LeaveDto>>;
 
+/// <param name="SkippedHolidays">Public holidays inside the leave that it was not charged for (yyyy-MM-dd), so a shorter figure is explained.</param>
 public record LeaveDto(
     Guid     Id,
     Guid     EmployeeId,
@@ -28,7 +30,8 @@ public record LeaveDto(
     string?  Notes,
     string?  RejectionReason,
     string   Status,
-    string   CreatedAt);
+    string   CreatedAt,
+    IReadOnlyList<string> SkippedHolidays);
 
 public class GetLeaveQueryHandler(IAppDbContext db)
     : IRequestHandler<GetLeaveQuery, PagedResult<LeaveDto>>
@@ -76,7 +79,8 @@ public class GetLeaveQueryHandler(IAppDbContext db)
             l.Notes,
             l.RejectionReason,
             l.Status,
-            l.CreatedAt.ToString("yyyy-MM-dd HH:mm"))).ToList();
+            l.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
+            [.. l.SkippedHolidays.Select(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))])).ToList();
 
         return new PagedResult<LeaveDto>(items, total);
     }

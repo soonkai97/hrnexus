@@ -462,5 +462,215 @@
       "year": 2028,
       "hours": 0
     }
+  ],
+  "_comment_holidays": "Phase 7s-c. holidays are the company's calendar; skipped are the ones the leave was not charged for. Only working-day types are given a calendar. Asserted by the backend now; the frontend asserts them in 7s-c2.",
+  "holidays": [
+    {
+      "name": "a holiday mid-week is not charged",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-06-03"],
+      "start": "2026-06-01",
+      "end": "2026-06-05",
+      "hours": 32,
+      "skipped": ["2026-06-03"]
+    },
+    {
+      "name": "two holidays, listed in any order",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-06-04", "2026-06-02"],
+      "start": "2026-06-01",
+      "end": "2026-06-05",
+      "hours": 24,
+      "skipped": ["2026-06-02", "2026-06-04"]
+    },
+    {
+      "name": "a holiday on a day off changes nothing",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-06-06"],
+      "start": "2026-06-01",
+      "end": "2026-06-07",
+      "hours": 40,
+      "skipped": []
+    },
+    {
+      "name": "the same Saturday holiday counts for a Mon-Sat company",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5, 6],
+        "hours": 8
+      },
+      "holidays": ["2026-06-06"],
+      "start": "2026-06-01",
+      "end": "2026-06-07",
+      "hours": 40,
+      "skipped": ["2026-06-06"]
+    },
+    {
+      "name": "holidays outside the leave change nothing",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-05-29", "2026-06-08"],
+      "start": "2026-06-01",
+      "end": "2026-06-05",
+      "hours": 40,
+      "skipped": []
+    },
+    {
+      "name": "a holiday on the first and the last day",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-06-01", "2026-06-05"],
+      "start": "2026-06-01",
+      "end": "2026-06-05",
+      "hours": 24,
+      "skipped": ["2026-06-01", "2026-06-05"]
+    },
+    {
+      "name": "a six-hour day gives back six hours",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 6
+      },
+      "holidays": ["2026-06-02"],
+      "start": "2026-06-01",
+      "end": "2026-06-03",
+      "hours": 12,
+      "skipped": ["2026-06-02"]
+    },
+    {
+      "name": "a half day next to a holiday is still a half day",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-06-03"],
+      "start": "2026-06-02",
+      "end": "2026-06-02",
+      "startTime": "09:00",
+      "endTime": "13:00",
+      "hours": 4,
+      "skipped": []
+    },
+    {
+      "name": "a single holiday is refused",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-06-03"],
+      "start": "2026-06-03",
+      "end": "2026-06-03",
+      "error": true
+    },
+    {
+      "name": "part of a holiday is refused",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-06-03"],
+      "start": "2026-06-03",
+      "end": "2026-06-03",
+      "startTime": "09:00",
+      "endTime": "13:00",
+      "error": true
+    },
+    {
+      "name": "only a weekend and a holiday is refused",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-06-08"],
+      "start": "2026-06-06",
+      "end": "2026-06-08",
+      "error": true
+    }
+  ],
+  "holidaysInYear": [
+    {
+      "name": "a holiday before New Year, old year share",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-12-30"],
+      "start": "2026-12-28",
+      "end": "2027-01-05",
+      "year": 2026,
+      "hours": 24
+    },
+    {
+      "name": "a holiday before New Year, new year share",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-12-30"],
+      "start": "2026-12-28",
+      "end": "2027-01-05",
+      "year": 2027,
+      "hours": 24
+    },
+    {
+      "name": "a holiday after New Year, old year share",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2027-01-01"],
+      "start": "2026-12-28",
+      "end": "2027-01-05",
+      "year": 2026,
+      "hours": 32
+    },
+    {
+      "name": "a holiday after New Year, new year share",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2027-01-01"],
+      "start": "2026-12-28",
+      "end": "2027-01-05",
+      "year": 2027,
+      "hours": 16
+    },
+    {
+      "name": "a holiday on each side, old year share",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-12-30", "2027-01-01"],
+      "start": "2026-12-28",
+      "end": "2027-01-05",
+      "year": 2026,
+      "hours": 24
+    },
+    {
+      "name": "a holiday on each side, new year share",
+      "schedule": {
+        "days": [1, 2, 3, 4, 5],
+        "hours": 8
+      },
+      "holidays": ["2026-12-30", "2027-01-01"],
+      "start": "2026-12-28",
+      "end": "2027-01-05",
+      "year": 2027,
+      "hours": 16
+    }
   ]
 }

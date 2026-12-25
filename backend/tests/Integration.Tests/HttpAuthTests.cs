@@ -90,6 +90,46 @@ public class HttpAuthTests(PostgresFixture fx) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.TooManyRequests, correct.StatusCode);
     }
 
+    private Task<HttpResponseMessage[]> LoginTogetherAsync(string staffId, string password, int times, string ip) =>
+        Task.WhenAll(Enumerable.Range(0, times).Select(_ => LoginAsync(staffId, password, ip)));
+
+    /// <summary>WHY: a phone and a computer signing in at the same moment write the same row; neither may see a server error.</summary>
+    [Fact]
+    public async Task Login_Returns200_ForEveryoneSigningInToOneAccountAtOnce()
+    {
+        await SeedLoginAccountAsync("TOGETHER", "Correct@123");
+
+        var responses = await LoginTogetherAsync("TOGETHER", "Correct@123", 8, "10.0.0.30");
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+    }
+
+    /// <summary>WHY: guesses sent in parallel must use up attempts like guesses sent one by one, or the lockout can be walked around.</summary>
+    [Fact]
+    public async Task Login_CountsEveryWrongPassword_SentAtOnce()
+    {
+        await SeedLoginAccountAsync("GUESSFEW", "Correct@123");
+
+        var responses = await LoginTogetherAsync("GUESSFEW", "wrong", 4, "10.0.0.31");
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode));
+        await using var db = fx.NewDb();
+        Assert.Equal(4, (await db.Staff.SingleAsync(s => s.StaffId == "GUESSFEW")).AccessFailedCount);
+    }
+
+    [Fact]
+    public async Task Login_LocksAfterFiveWrongPasswords_SentAtOnce()
+    {
+        await SeedLoginAccountAsync("GUESSMANY", "Correct@123");
+
+        var responses = await LoginTogetherAsync("GUESSMANY", "wrong", 12, "10.0.0.32");
+
+        // Four are told the password is wrong; the fifth locks the account and the rest are refused unread.
+        Assert.Equal(4, responses.Count(r => r.StatusCode == HttpStatusCode.Unauthorized));
+        Assert.Equal(8, responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await LoginAsync("GUESSMANY", "Correct@123", "10.0.0.32")).StatusCode);
+    }
+
     [Fact]
     public async Task Login_SetsHttpOnlyAuthCookies_NoBodyTokens_AndCookieAuthenticates()
     {

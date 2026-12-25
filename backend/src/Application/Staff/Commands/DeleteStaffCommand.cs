@@ -1,3 +1,4 @@
+using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
 using HRNexus.Application.Permissions.Commands;
 using MediatR;
@@ -10,7 +11,9 @@ public record DeleteStaffCommand(Guid Id) : IRequest;
 public class DeleteStaffCommandHandler(IAppDbContext db)
     : IRequestHandler<DeleteStaffCommand>
 {
-    public async Task Handle(DeleteStaffCommand req, CancellationToken ct)
+    public Task Handle(DeleteStaffCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
+
+    private async Task SaveAsync(DeleteStaffCommand req, CancellationToken ct)
     {
         var staff = await db.Staff.FindAsync([req.Id], ct)
             ?? throw new KeyNotFoundException($"Staff {req.Id} not found.");

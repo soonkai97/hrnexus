@@ -20,7 +20,33 @@ public class LoginCommandHandler(
     IAppDbContext db, IPasswordHasher hasher, ITokenService tokens, IDateTimeProvider clock)
     : IRequestHandler<LoginCommand, LoginResult>
 {
+    /// <summary>
+    /// How often a sign-in starts again when another one for the same account saved first. Each round lets one through,
+    /// so this many can arrive together; locking an account takes only a handful of rounds.
+    /// </summary>
+    private const int MaxTries = 20;
+
     public async Task<LoginResult> Handle(LoginCommand req, CancellationToken ct)
+    {
+        (string Hash, bool Matches)? check = null;
+        bool Matches(string hash)
+        {
+            // The check is slow on purpose, so a new try repeats it only when the password itself was changed.
+            if (check?.Hash != hash) check = (hash, hasher.Verify(req.Password, hash));
+            return check.Value.Matches;
+        }
+
+        for (var tries = 0; tries < MaxTries; tries++)
+        {
+            // Start from the stored row every time: the other sign-in may have locked the account or used up an attempt.
+            try { return await TryLoginAsync(req, Matches, ct); }
+            catch (DbUpdateConcurrencyException) { db.ClearChangeTracker(); }
+        }
+        // Says nothing about the password, so an attempt that could not be counted gives nothing away.
+        throw new TooManyRequestsException("Too many sign-ins for this account at the same time. Please try again.");
+    }
+
+    private async Task<LoginResult> TryLoginAsync(LoginCommand req, Func<string, bool> matches, CancellationToken ct)
     {
         var now = clock.UtcNow;
 
@@ -34,7 +60,7 @@ public class LoginCommandHandler(
             throw new TooManyRequestsException(
                 "Account temporarily locked after too many failed attempts. Please try again later.");
 
-        if (!hasher.Verify(req.Password, employee.PasswordHash))
+        if (!matches(employee.PasswordHash))
         {
             // Count the failure and persist it. If this attempt crossed the threshold, surface the
             // lockout message (429) instead of the generic 401 so the user understands the cooldown.

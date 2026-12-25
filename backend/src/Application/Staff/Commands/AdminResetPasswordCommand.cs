@@ -13,11 +13,16 @@ public class AdminResetPasswordCommandHandler(IAppDbContext db, IPasswordHasher 
     public async Task Handle(AdminResetPasswordCommand req, CancellationToken ct)
     {
         PasswordPolicy.Validate(req.NewPassword);
+        var hash = hasher.Hash(req.NewPassword);   // slow on purpose, so done once and before the row is read
+        await StaffRowRetry.RunAsync(db, () => SaveAsync(req.EmployeeId, hash, ct));
+    }
 
-        var emp = await db.Staff.FirstOrDefaultAsync(e => e.Id == req.EmployeeId, ct)
-            ?? throw new KeyNotFoundException($"Employee {req.EmployeeId} not found.");
+    private async Task SaveAsync(Guid employeeId, string hash, CancellationToken ct)
+    {
+        var emp = await db.Staff.FirstOrDefaultAsync(e => e.Id == employeeId, ct)
+            ?? throw new KeyNotFoundException($"Employee {employeeId} not found.");
 
-        emp.SetPasswordHash(hasher.Hash(req.NewPassword));
+        emp.SetPasswordHash(hash);
         emp.ClearRefreshToken();
         await db.SaveChangesAsync(ct);
     }

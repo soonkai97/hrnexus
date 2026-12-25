@@ -1,3 +1,4 @@
+using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
 using HRNexus.Application.Permissions.Commands;
 using HRNexus.Domain.Constants;
@@ -45,13 +46,21 @@ public class BulkDeactivateStaffCommandHandler(IAppDbContext db, IAuditService a
 {
     public async Task<int> Handle(BulkDeactivateStaffCommand req, CancellationToken ct)
     {
-        if (req.StaffIds.Count == 0) return 0;
+        // Each person is saved with their audit row, so a new try finds only the ones that are left; count across tries.
+        var done = 0;
+        await StaffRowRetry.RunAsync(db, () => DeactivateAsync(req, () => done++, ct));
+        return done;
+    }
+
+    private async Task DeactivateAsync(BulkDeactivateStaffCommand req, Action deactivated, CancellationToken ct)
+    {
+        if (req.StaffIds.Count == 0) return;
         if (req.StaffIds.Count > 100)
             throw new ArgumentException("Cannot bulk-update more than 100 staff at once.");
 
         // Only act on currently-active staff (deactivating an inactive account is a no-op).
         var staff = await db.Staff.Where(s => req.StaffIds.Contains(s.Id) && s.IsActive).ToListAsync(ct);
-        if (staff.Count == 0) return 0;
+        if (staff.Count == 0) return;
 
         // Whole-selection last-admin guard: if EVERY active user who can manage roles and permissions is in this batch,
         // deactivating them all would lock everyone out. The per-row guard can't see this — it would
@@ -72,8 +81,8 @@ public class BulkDeactivateStaffCommandHandler(IAppDbContext db, IAuditService a
         {
             emp.Deactivate();
             await audit.LogAsync("Staff", emp.Id.ToString(), "BulkDeactivate", null, "Admin", null, ct);
+            deactivated();
         }
         await db.SaveChangesAsync(ct);
-        return staff.Count;
     }
 }

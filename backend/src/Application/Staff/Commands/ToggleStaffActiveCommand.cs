@@ -1,4 +1,5 @@
-﻿using HRNexus.Application.Common.Interfaces;
+﻿using HRNexus.Application.Common;
+using HRNexus.Application.Common.Interfaces;
 using HRNexus.Application.Permissions.Commands;
 using MediatR;
 
@@ -9,7 +10,9 @@ public record DeactivateStaffCommand(Guid Id) : IRequest;
 
 public class ActivateStaffCommandHandler(IAppDbContext db) : IRequestHandler<ActivateStaffCommand>
 {
-    public async Task Handle(ActivateStaffCommand req, CancellationToken ct)
+    public Task Handle(ActivateStaffCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
+
+    private async Task SaveAsync(ActivateStaffCommand req, CancellationToken ct)
     {
         var emp = await db.Staff.FindAsync([req.Id], ct)
             ?? throw new KeyNotFoundException($"Employee {req.Id} not found.");
@@ -20,7 +23,9 @@ public class ActivateStaffCommandHandler(IAppDbContext db) : IRequestHandler<Act
 
 public class DeactivateStaffCommandHandler(IAppDbContext db) : IRequestHandler<DeactivateStaffCommand>
 {
-    public async Task Handle(DeactivateStaffCommand req, CancellationToken ct)
+    public Task Handle(DeactivateStaffCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
+
+    private async Task SaveAsync(DeactivateStaffCommand req, CancellationToken ct)
     {
         var emp = await db.Staff.FindAsync([req.Id], ct)
             ?? throw new KeyNotFoundException($"Employee {req.Id} not found.");

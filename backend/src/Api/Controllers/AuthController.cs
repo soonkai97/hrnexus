@@ -60,9 +60,9 @@ public class AuthController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
         var refreshToken = Request.Cookies[AppConstants.AuthCookies.RefreshToken];
+        ClearAuthCookies();   // first, so this browser is signed out whatever happens next
         if (!string.IsNullOrEmpty(refreshToken))
             await mediator.Send(new LogoutCommand(refreshToken), ct);
-        ClearAuthCookies();
         return NoContent();
     }
 

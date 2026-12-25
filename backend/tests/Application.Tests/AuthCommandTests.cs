@@ -5,6 +5,7 @@ using HRNexus.Application.Tests.Infrastructure;
 using HRNexus.Domain.Constants;
 using HRNexus.Infrastructure.Auth;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 using E = HRNexus.Domain.Entities;
@@ -79,6 +80,35 @@ public class AuthCommandTests
         new(db, new StubHasher(), new StubTokenService(), clock ?? new StubClock());
 
     // ── LoginCommand ──────────────────────────────────────────────────────────
+
+    /// <summary>Every save loses to another sign-in for the same account.</summary>
+    private sealed class AlwaysBeaten : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new DbUpdateConcurrencyException("beaten");
+    }
+
+    /// <summary>WHY: a sign-in that never got its turn was not counted, so it must not say whether the password was right.</summary>
+    [Theory]
+    [InlineData("pass")]
+    [InlineData("wrong")]
+    public async Task Login_ThatNeverGetsItsTurn_IsRefusedWithoutRevealingThePassword(string password)
+    {
+        var name = Guid.NewGuid().ToString();
+        await using (var seed = new TestDbContext(new DbContextOptionsBuilder<TestDbContext>().UseInMemoryDatabase(name).Options))
+        {
+            seed.Staff.Add(await MakeStaff(seed));
+            await seed.SaveChangesAsync();
+        }
+        await using var db = new TestDbContext(new DbContextOptionsBuilder<TestDbContext>()
+            .UseInMemoryDatabase(name).AddInterceptors(new AlwaysBeaten()).Options);
+        var handler = new LoginCommandHandler(db, new StubHasher(), new StubTokenService(), new StubClock());
+
+        var ex = await Assert.ThrowsAsync<TooManyRequestsException>(() => handler.Handle(new LoginCommand("S001", password), CancellationToken.None));
+
+        Assert.Contains("at the same time", ex.Message);
+    }
 
     [Fact]
     public async Task Login_ThrowsUnauthorized_WhenStaffNotFound()

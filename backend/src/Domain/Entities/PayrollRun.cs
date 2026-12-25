@@ -186,11 +186,32 @@ public class PayrollRun
             && x.EmployeeId == a.EmployeeId && x.LeaveId == a.LeaveId).ToList();
         if (a.Status == PayrollAdjustmentStatus.Dismissed && others.Any(x => x.Status == PayrollAdjustmentStatus.Proposed))
             throw new InvalidOperationException("There is a newer adjustment for the same leave, which includes this one. Answer that one instead.");
+        EnsureNotChargedTwice(a, keep);
         a.Decide(keep, by, now);
         foreach (var covered in others.Where(x => x.Status == PayrollAdjustmentStatus.Dismissed)) _adjustments.Remove(covered);
         RecordEdit(by, now);
         Version++;
         return a;
+    }
+
+    /// <summary>
+    /// Leave cancelled and recorded again is a refund for one leave and a recovery for the other. They are answered together:
+    /// giving up the refund while taking the recovery would charge the person more than the month costs. The refund is kept first,
+    /// because a recovery on its own can fill the month to its basic, which hides that a refund is still owed.
+    /// </summary>
+    private void EnsureNotChargedTwice(PayrollAdjustment a, bool keep)
+    {
+        if (a.IsRefund == keep) return;   // keeping a refund or dismissing a recovery never takes money
+        var sameMonth = _adjustments.Where(x => x.Id != a.Id && x.SourceRunId == a.SourceRunId && x.EmployeeId == a.EmployeeId).ToList();
+        // An older dismissal on the same leave is covered by this offer, so it does not count.
+        var clash = a.IsRefund
+            ? sameMonth.Any(x => !x.IsRefund && x.Status != PayrollAdjustmentStatus.Dismissed)
+            : sameMonth.Any(x => x.IsRefund && x.Status != PayrollAdjustmentStatus.Kept && x.LeaveId != a.LeaveId);
+        if (!clash) return;
+        var month = new DateTime(a.SourceYear, a.SourceMonth, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        throw new InvalidOperationException(
+            $"This person has a refund and a recovery for {month}, and taking the recovery without giving the refund could charge them twice. " +
+            "Keep the refund first and then the recovery (only the difference is charged), or dismiss the recovery first and then the refund.");
     }
 
     /// <summary>The corrections kept for one person: the ones that become lines on their pay.</summary>

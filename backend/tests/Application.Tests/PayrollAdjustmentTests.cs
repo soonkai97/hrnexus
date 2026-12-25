@@ -393,6 +393,212 @@ public class PayrollAdjustmentTests
         Assert.Equal(("refund", 141.94m), (a.Kind, a.Amount));
     }
 
+    // ── the same days charged once ───────────────────────────────────────────────
+    // Leave cancelled and recorded again is a refund for one leave and a recovery for the other. Giving up the refund and
+    // taking the recovery would charge the person more than the month costs.
+
+    /// <summary>October locked with the 7th and 8th unpaid; that leave is then cancelled and the same days recorded as another one.</summary>
+    private static async Task<(Ctx C, E.LeaveRequest Again)> RecordedAgainAsync()
+    {
+        var c = await CompanyAsync();
+        var first = await UnpaidRangeAsync(c, Oct(7), Oct(8));
+        await LockAsync(c, await Start(c, 2026, 10));
+        await CancelLeaveAsync(c, first.Id);
+        return (c, await UnpaidRangeAsync(c, Oct(7), Oct(8)));
+    }
+
+    [Theory]
+    [InlineData("proposed")]
+    [InlineData("kept")]
+    public async Task The_refund_cannot_be_dismissed_while_the_recovery_is_open_or_kept(string recoveryIs)
+    {
+        var (c, _) = await RecordedAgainAsync();
+        var november = await Start(c, 2026, 11);
+        var offers = await AdjustmentsAsync(c, november);
+        var refund = offers.Single(a => a.Kind == "refund");
+        if (recoveryIs == "kept")
+        {
+            await Decide(c, november, refund.Id, keep: true);
+            await Decide(c, november, offers.Single(a => a.Kind == "recovery").Id, keep: true);
+        }
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Decide(c, november, refund.Id, keep: false));
+
+        Assert.Contains("October 2026", refused.Message);
+        c.Kit.Db.ChangeTracker.Clear();
+        Assert.Equal(recoveryIs, (await AdjustmentsAsync(c, november)).Single(a => a.Id == refund.Id).Status);
+    }
+
+    [Fact]
+    public async Task A_dismissed_recovery_can_be_kept_after_all_only_once_the_refund_is_kept()
+    {
+        var (c, _) = await RecordedAgainAsync();
+        var november = await Start(c, 2026, 11);
+        var offers = await AdjustmentsAsync(c, november);
+        var recovery = offers.Single(a => a.Kind == "recovery");
+        var refund = offers.Single(a => a.Kind == "refund");
+        await Decide(c, november, recovery.Id, keep: false);
+        await Decide(c, november, refund.Id, keep: false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Decide(c, november, recovery.Id, keep: true));
+        c.Kit.Db.ChangeTracker.Clear();
+        await Decide(c, november, refund.Id, keep: true);
+        await Decide(c, november, recovery.Id, keep: true);
+
+        Assert.All(await AdjustmentsAsync(c, november), a => Assert.Equal("kept", a.Status));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]   // in the person's favour, so it is the preparer's choice
+    public async Task Every_other_pair_of_answers_is_allowed_and_not_asked_again(bool keepRefund, bool keepRecovery)
+    {
+        var (c, _) = await RecordedAgainAsync();
+        var november = await StartAfterAsync(c, 2026, 11);
+        var offers = (await AdjustmentsAsync(c, november)).OrderBy(a => a.Kind).ToList();
+        if (keepRefund) offers.Reverse();   // the refund is kept first, the recovery dismissed first
+        foreach (var a in offers) await Decide(c, november, a.Id, a.Kind == "refund" ? keepRefund : keepRecovery);
+        await LockAsync(c, november);
+
+        Assert.Empty(await AdjustmentsAsync(c, await StartAfterAsync(c, 2026, 12)));
+    }
+
+    [Fact]
+    public async Task A_refund_and_a_recovery_for_different_people_are_answered_on_their_own()
+    {
+        var c = await CompanyAsync();
+        var bob = await c.Kit.PersonAsync("BOB", 3000m);
+        var alices = await UnpaidLeaveAsync(c, Oct(7));
+        await LockAsync(c, await Start(c, 2026, 10));
+        await CancelLeaveAsync(c, alices.Id);
+        await UnpaidLeaveAsync(c, Oct(7), who: bob);
+        var november = await Start(c, 2026, 11);
+        var offers = await AdjustmentsAsync(c, november);
+
+        await Decide(c, november, offers.Single(a => a.Kind == "refund").Id, keep: false);
+        await Decide(c, november, offers.Single(a => a.Kind == "recovery").Id, keep: true);
+
+        Assert.Equal(["dismissed", "kept"], (await AdjustmentsAsync(c, november)).Select(a => a.Status).Order());
+    }
+
+    /// <summary>October's unpaid days are cancelled and that refund dismissed in November; then the same days are recorded again.</summary>
+    private static async Task<Ctx> RecordedAgainAfterDismissalAsync(int from = 7, int to = 8)
+    {
+        var c = await CompanyAsync();
+        var first = await UnpaidRangeAsync(c, Oct(from), Oct(to));
+        await LockAsync(c, await Start(c, 2026, 10));
+        await CancelLeaveAsync(c, first.Id);
+        await AnswerAndLockAsync(c, 2026, 11, keep: false);
+        await UnpaidRangeAsync(c, Oct(from), Oct(to));
+        return c;
+    }
+
+    /// <summary>WHY: the days are still paid for from October, so a recovery on its own would take them a second time.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_refund_dismissed_in_an_earlier_run_is_offered_again_with_a_new_recovery(bool keep)
+    {
+        var c = await RecordedAgainAfterDismissalAsync();
+
+        var december = await StartAfterAsync(c, 2026, 12);
+        var offers = (await AdjustmentsAsync(c, december)).OrderBy(a => a.Kind).ToList();
+        Assert.Equal([("recovery", 230.77m), ("refund", 230.77m)], offers.Select(a => (a.Kind, a.Amount)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Decide(c, december, offers[1].Id, keep: false));
+        c.Kit.Db.ChangeTracker.Clear();
+
+        if (keep) offers.Reverse();   // the refund is kept first, the recovery dismissed first
+        foreach (var a in offers) await Decide(c, december, a.Id, keep);
+        await LockAsync(c, december);
+        Assert.Empty(await AdjustmentsAsync(c, await StartAfterAsync(c, 2027, 1)));
+    }
+
+    /// <summary>
+    /// WHY: 13 days are half the basic, so a recovery kept first would fill the month. A recalculation then sees nothing left to give
+    /// back, and October would have cost 3000 for 1500 of leave.
+    /// </summary>
+    [Fact]
+    public async Task The_refund_has_to_be_kept_before_the_recovery_and_the_month_then_costs_what_it_should()
+    {
+        var c = await RecordedAgainAfterDismissalAsync(from: 1, to: 19);
+        var december = await StartAfterAsync(c, 2026, 12);
+        var netBefore = (await LineAsync(c, december)).Net;
+        var offers = await AdjustmentsAsync(c, december);
+        var recovery = offers.Single(a => a.Kind == "recovery");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Decide(c, december, recovery.Id, keep: true));
+        c.Kit.Db.ChangeTracker.Clear();
+        await Decide(c, december, offers.Single(a => a.Kind == "refund").Id, keep: true);
+        await Recalculate(c, december);
+        await Decide(c, december, (await AdjustmentsAsync(c, december)).Single(a => a.Kind == "recovery").Id, keep: true);
+        await Recalculate(c, december);
+
+        Assert.Equal([("recovery", "kept", 1500m), ("refund", "kept", 1500m)],
+            (await AdjustmentsAsync(c, december)).Select(a => (a.Kind, a.Status, a.Amount)).Order());
+        Assert.Equal(netBefore, (await LineAsync(c, december)).Net);
+        await LockAsync(c, december);
+        Assert.Empty(await AdjustmentsAsync(c, await StartAfterAsync(c, 2027, 1)));
+    }
+
+    /// <summary>WHY: the refund was dismissed in this very draft before the days were recorded again; its new offer must still allow an answer.</summary>
+    [Fact]
+    public async Task Leave_recorded_again_while_the_draft_is_open_can_still_be_answered()
+    {
+        var c = await CompanyAsync();
+        var first = await UnpaidRangeAsync(c, Oct(7), Oct(8));
+        await LockAsync(c, await Start(c, 2026, 10));
+        await CancelLeaveAsync(c, first.Id);
+        var november = await StartAfterAsync(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: false);
+        await UnpaidRangeAsync(c, Oct(7), Oct(9));
+        await Recalculate(c, november);
+
+        foreach (var a in (await AdjustmentsAsync(c, november)).Where(a => a.Status == "proposed").OrderByDescending(a => a.Kind))
+            await Decide(c, november, a.Id, keep: true);
+
+        Assert.Equal([("recovery", "kept", 346.15m), ("refund", "kept", 230.77m)],
+            (await AdjustmentsAsync(c, november)).Select(a => (a.Kind, a.Status, a.Amount)).Order());
+    }
+
+    /// <summary>WHY: a leave that first shrank and then grew has an old dismissed refund and a new recovery; the recovery covers it and stands alone.</summary>
+    [Fact]
+    public async Task A_dismissed_refund_on_the_same_leave_does_not_block_the_recovery_that_replaces_it()
+    {
+        var (c, leave) = await LockedWithLeaveUpToAsync(6);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 5);
+        var november = await StartAfterAsync(c, 2026, 11);
+        await Decide(c, november, Assert.Single(await AdjustmentsAsync(c, november)).Id, keep: false);
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 7);
+        await Recalculate(c, november);
+
+        await Decide(c, november, (await AdjustmentsAsync(c, november)).Single(a => a.Status == "proposed").Id, keep: true);
+
+        Assert.Equal(("recovery", "kept"), Assert.Single((await AdjustmentsAsync(c, november)).Select(a => (a.Kind, a.Status))));
+    }
+
+    /// <summary>WHY: two cancelled leaves recorded again as one: every refund has to be given before the recovery can stand.</summary>
+    [Fact]
+    public async Task One_dismissed_refund_among_several_still_blocks_the_recovery()
+    {
+        var c = await CompanyAsync();
+        var a = await UnpaidRangeAsync(c, Oct(7), Oct(8));
+        var b = await UnpaidLeaveAsync(c, Oct(9));
+        await LockAsync(c, await Start(c, 2026, 10));
+        await CancelLeaveAsync(c, a.Id);
+        await CancelLeaveAsync(c, b.Id);
+        await UnpaidRangeAsync(c, Oct(7), Oct(9));
+        var november = await Start(c, 2026, 11);
+        var offers = await AdjustmentsAsync(c, november);
+        var recovery = offers.Single(o => o.Kind == "recovery");
+        var refunds = offers.Where(o => o.Kind == "refund").ToList();
+        await Decide(c, november, recovery.Id, keep: false);
+        foreach (var r in refunds) await Decide(c, november, r.Id, keep: false);
+        await Decide(c, november, refunds[0].Id, keep: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Decide(c, november, recovery.Id, keep: true));
+    }
+
     // ── deciding ─────────────────────────────────────────────────────────────────
 
     [Fact]

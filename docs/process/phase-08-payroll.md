@@ -563,7 +563,7 @@ The validation list asked for a browser E2E of the whole lifecycle against the D
 ### Out of scope (deferred)
 
 - Hourly pay, attendance, automatic overtime, foreign workers, non-citizen rates, Sabah/Sarawak, electronic filing, EA form, termination pay rules, public-holiday work pay, part-time proration beyond calendar days, probation effects, age-based SOCSO/EIS exemptions (PRD 6.6: to be specified; 8b leaves hooks in the table design).
-- Public holidays in the unpaid-leave count (Phase 7l has no holiday calendar; revisit with the accountant).
+- Public holidays in the unpaid-leave count: **built later, in Phase 7s** (`phase-07s-public-holidays.md`); the accountant still has to confirm it (questions, 5b). Holiday work pay stays deferred.
 
 ---
 
@@ -627,7 +627,7 @@ The validation list asked for a browser E2E of the whole lifecycle against the D
 2. Is the PRD's EPF/SOCSO/EIS rate set (researched 13 Nov 2026, UNCONFIRMED) the right starting point, and who verifies it? (Assumed: the accountant before any real run.)
 3. Daily-rate divisor 26 and the 50% section 24 cap: confirm or replace. (Assumed 26 and 50%, both printed or enforced and editable as policy data.)
 4. Headcount: 10 or more Malaysian employees makes the 1% HRD Corp levy compulsory. (Assumed informational only.)
-5. Are public holidays paid and excluded from the unpaid-leave count? (Assumed no calendar in v1.)
+5. Are public holidays paid and excluded from the unpaid-leave count? (Built in Phase 7s: they are paid and not deducted. Still to be confirmed by the accountant.)
 
 ---
 

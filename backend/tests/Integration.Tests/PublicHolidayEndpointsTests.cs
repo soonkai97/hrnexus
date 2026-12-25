@@ -1,9 +1,12 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HRNexus.Application.Holidays;
 using HRNexus.Domain.Entities;
 using HRNexus.Domain.Policy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace HRNexus.Integration.Tests;
@@ -149,6 +152,45 @@ public class PublicHolidayEndpointsTests(PostgresFixture fx) : IAsyncLifetime
         Assert.Equal((32m, new DateOnly(2076, 5, 6)), (saved.Hours, Assert.Single(saved.SkippedHolidays)));
         Assert.Equal(1, await after.AuditLogs.CountAsync(a => a.EntityId == leaveId.ToString() && a.Action == "HolidaysApplied"));
         Assert.Equal(1, await after.Notifications.CountAsync(n => n.RelatedId == leaveId.ToString()));
+    }
+
+    private sealed class SqlLog : DbCommandInterceptor
+    {
+        public List<string> Sent { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Sent.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    /// <summary>WHY: the leave page asks for this list on every visit; it shows a name, so it has no business reading IC and passport numbers.</summary>
+    [Fact]
+    public async Task TheOutOfStepList_ReadsNoIdentityNumbers()
+    {
+        Guid leaveId;
+        await using (var db = fx.NewDb())
+        {
+            var owner = Staff.Create($"PH{Guid.NewGuid():N}"[..10].ToUpperInvariant(), "Listed", "Person", null, "x", [], icNo: "900101145678");
+            var day = new DateTime(2079, 5, 1, 0, 0, 0, DateTimeKind.Utc);   // a Monday
+            var leave = LeaveRequest.Create(owner.Id, "annual", day, day, null, null, 8m, null);
+            leave.RecordCountingBasis(new WorkSchedule(0b0011111, 8m), []);
+            var calendar = HolidayCalendar.Create(2079);
+            calendar.Replace([(new DateOnly(2079, 5, 1), "Workers' Day")], "test");
+            db.AddRange(owner, leave, calendar);
+            await db.SaveChangesAsync();
+            leaveId = leave.Id;
+        }
+        var sql = new SqlLog();
+        await using var reading = fx.NewDb(sql);
+
+        var list = await new GetHolidayDifferencesQueryHandler(reading).Handle(new GetHolidayDifferencesQuery(), CancellationToken.None);
+
+        Assert.Equal("Listed Person", Assert.Single(list.Items, i => i.Id == leaveId).StaffName);
+        Assert.NotEmpty(sql.Sent);
+        Assert.DoesNotContain(sql.Sent, s => s.Contains("IcNo", StringComparison.Ordinal));
     }
 
     [Fact]

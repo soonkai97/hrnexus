@@ -38,7 +38,9 @@ internal static class LeaveHolidayDifferences
         var from = new DateTime(calendars.Min(c => c.Year), 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var to = new DateTime(calendars.Max(c => c.Year), 12, 31, 0, 0, 0, DateTimeKind.Utc);
 
-        var open = await leaves.Include(l => l.Employee)
+        // Only leave of people who still exist. The person is not loaded: that would read (and decrypt) their identity numbers.
+        var open = await leaves
+            .Where(l => db.Staff.Any(s => s.Id == l.EmployeeId))
             .Where(l => (l.Status == AppConstants.Leave.Pending || l.Status == AppConstants.Leave.Approved)
                      && l.Hours != null && l.EndDate >= from && l.StartDate <= to)
             .OrderBy(l => l.StartDate).ThenBy(l => l.Id)

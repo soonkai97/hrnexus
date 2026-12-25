@@ -39,8 +39,13 @@ public class GetHolidayDifferencesQueryHandler(IAppDbContext db) : IRequestHandl
 
         var names = await db.HolidayCalendars.AsNoTracking().SelectMany(c => c.Holidays).ToDictionaryAsync(h => h.Date, h => h.Name, ct);
         var over = await OverBalanceAsync(found, catalog, company, ct);
-        var items = found.Take(ApplyHolidaysToLeaveCommand.MaxItems).Select(d => new HolidayDifferenceDto(
-            d.Leave.Id, d.Leave.EmployeeId, d.Leave.Employee.StaffId, d.Leave.Employee.FullName, d.Leave.LeaveType,
+        var shown = found.Take(ApplyHolidaysToLeaveCommand.MaxItems).ToList();
+        var ids = shown.Select(d => d.Leave.EmployeeId).Distinct().ToList();
+        var people = await db.Staff.AsNoTracking().Where(s => ids.Contains(s.Id))
+            .Select(s => new { s.Id, s.StaffId, s.FirstName, s.LastName }).ToDictionaryAsync(s => s.Id, ct);
+        var items = shown.Select(d => new HolidayDifferenceDto(
+            d.Leave.Id, d.Leave.EmployeeId, people[d.Leave.EmployeeId].StaffId,
+            $"{people[d.Leave.EmployeeId].FirstName} {people[d.Leave.EmployeeId].LastName}".Trim(), d.Leave.LeaveType,
             d.Leave.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), d.Leave.EndDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             d.Leave.Status, d.Leave.Hours!.Value, d.NewHours,
             d.Added.Select(day => new PublicHolidayDto(day, names.GetValueOrDefault(day, ""))).ToList(),

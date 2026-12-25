@@ -34,6 +34,11 @@ Our current rows are simple percentages of the wage (placeholders). We believe t
 - **What we assumed:** unpaid-leave deduction = monthly basic ÷ **26** × unpaid working days (never more than the month's basic). A person who joins or leaves mid-month is paid by **calendar days** in the month.
 - **Please tell us:** is the divisor 26 right for your company (some use calendar days or actual working days), and is calendar-day proration acceptable?
 
+## 5b. Public holidays
+
+- **What the system does:** a public holiday inside approved unpaid leave is **paid**, so it is not deducted. The divisor stays 26 in a month with holidays. When the whole month is unpaid and the deduction has already reached the month's basic, the holiday adds nothing back. A holiday entered after the month was paid is offered as a refund in the next run.
+- **Please tell us:** is that right, also for a long spell of unpaid leave? Does the divisor stay the same? Should a late holiday be refunded, or are paid months left alone?
+
 ## 6. Monthly tax deduction (PCB) and year-end
 
 - **Decision already made:** the system does **not** calculate PCB yet. You or the payroll preparer will type the PCB amount per person each month (with a reason). Please confirm how you will supply it.

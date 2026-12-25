@@ -1,5 +1,6 @@
 using HRNexus.Application.Payroll;
 using HRNexus.Application.Tests.Infrastructure;
+using HRNexus.Domain.Policy;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using E = HRNexus.Domain.Entities;
@@ -212,6 +213,41 @@ public class PayrollRunInputsLoaderTests
         var row = Assert.Single(Assert.Single((await PayrollRunInputs.LoadAsync(db, 2026, 6, CancellationToken.None)).People).Leave);
 
         Assert.Equal((leave.Id, "unpaid", new DateOnly(2026, 6, 10), new DateOnly(2026, 6, 10), (decimal?)4m), (row.Id, row.Type, row.Start, row.End, row.Hours));
+    }
+
+    [Fact]
+    public async Task A_leave_row_keeps_what_its_hours_were_counted_with()
+    {
+        await using var db = CreateDb();
+        var eve = await AddStaffAsync(db, "EVE1", start: new DateOnly(2024, 1, 1));
+        var leave = LeaveOf(eve.Id, "unpaid", "2026-06-08", "2026-06-12", hours: 32m);
+        leave.RecordCountingBasis(WorkSchedule.Default, [new DateOnly(2026, 6, 10)]);
+        db.LeaveRequests.Add(leave);
+        await db.SaveChangesAsync();
+
+        var row = Assert.Single(Assert.Single((await PayrollRunInputs.LoadAsync(db, 2026, 6, CancellationToken.None)).People).Leave);
+
+        Assert.Equal(WorkSchedule.Default, row.CountedWith);
+        Assert.Equal([new DateOnly(2026, 6, 10)], row.SkippedHolidays);
+    }
+
+    /// <summary>WHY: "nobody entered this year" must stay different from "this year has no holidays", or the warning is lost.</summary>
+    [Fact]
+    public async Task The_month_takes_its_holidays_from_its_own_year_and_knows_when_nobody_entered_it()
+    {
+        await using var db = CreateDb();
+        var calendar = E.HolidayCalendar.Create(2026);
+        calendar.Replace([(new DateOnly(2026, 6, 10), "Founders Day")], null);
+        var empty = E.HolidayCalendar.Create(2027);
+        empty.Replace([], null);
+        db.HolidayCalendars.AddRange(calendar, empty);
+        await db.SaveChangesAsync();
+
+        async Task<IReadOnlySet<DateOnly>?> In(int year) => (await PayrollRunInputs.LoadAsync(db, year, 6, CancellationToken.None)).Month.Holidays;
+
+        Assert.Equal([new DateOnly(2026, 6, 10)], (await In(2026))!);
+        Assert.Empty((await In(2027))!);
+        Assert.Null(await In(2028));
     }
 
     [Fact]

@@ -27,9 +27,9 @@ public class PayrollInputBuilderTests
 
     /// <summary>June 2026: the 1st is a Monday, so weekends fall on the 6th/7th, 13th/14th, 20th/21st, 27th/28th.</summary>
     private static MonthContext Month(LeaveCatalog? catalog = null, int year = 2026, int month = 6, decimal divisor = 26m,
-        WorkSchedule? company = null) =>
+        WorkSchedule? company = null, string[]? holidays = null) =>
         new(year, month, divisor, company ?? WorkSchedule.Default, catalog ?? new LeaveCatalog(LeaveTypeDefaults.All(), false),
-            0.5m, []);
+            0.5m, [], holidays?.Select(DateOnly.Parse).ToHashSet());
 
     private static PersonSource Person(
         IReadOnlyList<SalaryRow>? salaries = null, IReadOnlyList<PayrollLeaveRow>? leave = null,
@@ -333,6 +333,79 @@ public class PayrollInputBuilderTests
         var leave = new PayrollLeaveRow(Guid.NewGuid(), "unpaid", new DateOnly(2026, 6, 10), new DateOnly(2026, 6, 10), null, "approved", "9am", "1pm");
 
         Assert.Equal(1m, DaysOn(Build(Person(leave: [leave])), "2026-06-10"));
+    }
+
+    // ── public holidays ──────────────────────────────────────────────────────────
+
+    /// <summary>WHY: a holiday is paid. Deducting it because the person was on unpaid leave around it underpays them.</summary>
+    [Fact]
+    public void A_holiday_inside_unpaid_leave_is_not_deducted()
+    {
+        var b = Build(Person(leave: [Leave("unpaid", "2026-06-08", "2026-06-12", 40m)]), Month(holidays: ["2026-06-10"]));
+
+        Assert.Equal(4m, b.UnpaidDays.Sum(d => d.Days));
+        Assert.Equal(0m, DaysOn(b, "2026-06-10"));
+    }
+
+    [Fact]
+    public void A_single_unpaid_day_that_is_now_a_holiday_is_not_deducted_whatever_hours_it_kept() =>
+        Assert.Empty(Build(Person(leave: [Leave("unpaid", "2026-06-10")]), Month(holidays: ["2026-06-10"])).UnpaidDays);
+
+    [Fact]
+    public void A_calendar_day_type_that_deducts_pay_still_counts_the_holiday()
+    {
+        var c = Month(Catalog(Type("long", deductsPay: true, calendarDays: true)), holidays: ["2026-06-10"]);
+
+        Assert.Equal(7m, Build(Person(leave: [Leave("long", "2026-06-08", "2026-06-14", 56m)]), c).UnpaidDays.Sum(d => d.Days));
+    }
+
+    /// <summary>WHY: half of an 8-hour day stays half a day of pay after the company moves to 10-hour days.</summary>
+    [Fact]
+    public void A_partly_taken_day_is_the_fraction_of_the_working_day_it_was_recorded_with()
+    {
+        var leave = Leave("unpaid", "2026-06-10", hours: 4m) with { CountedWith = WorkSchedule.Default };
+
+        Assert.Equal(0.5m, DaysOn(Build(Person(leave: [leave]), Month(company: WorkSchedule.Default with { WorkdayHours = 10m })), "2026-06-10"));
+    }
+
+    /// <summary>WHY: the leave keeps 0 hours from when its day was a holiday; once it is not one, those 0 hours would make the day free.</summary>
+    [Theory]
+    [InlineData("09:00", "13:00", "0.5")]
+    [InlineData(null, null, "1")]
+    public void A_single_day_whose_holiday_was_removed_is_counted_from_its_times_again(string? from, string? to, string days)
+    {
+        var day = new DateOnly(2026, 6, 10);
+        var leave = Leave("unpaid", "2026-06-10", hours: 0m) with
+        {
+            StartTime = from,
+            EndTime = to,
+            CountedWith = WorkSchedule.Default,
+            SkippedHolidays = [day],
+        };
+        var c = Month(company: WorkSchedule.Default with { WorkdayHours = 10m }, holidays: []);
+
+        Assert.Equal(decimal.Parse(days, System.Globalization.CultureInfo.InvariantCulture), DaysOn(Build(Person(leave: [leave]), c), "2026-06-10"));
+    }
+
+    /// <summary>WHY: with no calendar a holiday is deducted like any other day, and nothing else on the page would say so.</summary>
+    [Fact]
+    public void Unpaid_leave_in_a_year_nobody_entered_is_flagged_once_without_blocking()
+    {
+        var b = Build(Person(leave: [Leave("unpaid", "2026-06-08", "2026-06-09", 16m), Leave("unpaid", "2026-06-11")]));
+
+        Assert.Equal(3m, b.UnpaidDays.Sum(d => d.Days));
+        Assert.False(Assert.Single(b.Warnings, w => w.Code == "no-holiday-calendar").Blocking);
+    }
+
+    [Fact]
+    public void The_missing_calendar_is_not_flagged_when_it_could_change_nothing()
+    {
+        var longType = Catalog(Type("long", deductsPay: true, calendarDays: true));
+
+        Assert.False(Has(Build(Person()), "no-holiday-calendar"));
+        Assert.False(Has(Build(Person(leave: [Leave("annual", "2026-06-10")])), "no-holiday-calendar"));
+        Assert.False(Has(Build(Person(leave: [Leave("long", "2026-06-10")]), Month(longType)), "no-holiday-calendar"));
+        Assert.False(Has(Build(Person(leave: [Leave("unpaid", "2026-06-10")]), Month(holidays: [])), "no-holiday-calendar"));
     }
 
     [Fact]

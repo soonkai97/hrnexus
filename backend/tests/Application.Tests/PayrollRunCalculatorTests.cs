@@ -19,7 +19,7 @@ public class PayrollRunCalculatorTests
     private static readonly Guid Employee = Guid.NewGuid();
 
     private static MonthContext Month(decimal divisor = 26m) =>
-        new(2026, 6, divisor, WorkSchedule.Default, new LeaveCatalog(LeaveTypeDefaults.All(), false), 0.5m, []);
+        new(2026, 6, divisor, WorkSchedule.Default, new LeaveCatalog(LeaveTypeDefaults.All(), false), 0.5m, [], new HashSet<DateOnly>());
 
     private static PersonSource Person(IReadOnlyList<SalaryRow>? salaries = null, IReadOnlyList<PayrollLeaveRow>? leave = null,
         IReadOnlyList<AdvanceRow>? advances = null, bool noDob = false, decimal? pcb = 0m) =>

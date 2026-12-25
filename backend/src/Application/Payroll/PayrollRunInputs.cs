@@ -40,7 +40,10 @@ public static class PayrollRunInputs
         var policy = await CompanyPolicyReader.GetAsync(db, ct);
         var catalog = await LeaveCatalogReader.GetAsync(db, ct);
         var rates = await StatutoryRates.LoadRulesAsync(db, ct);
-        var context = new MonthContext(year, month, policy.UnpaidLeaveDivisor, policy.Schedule, catalog, AppConstants.Payroll.DeductionCapRate, rates);
+        // No row means nobody has entered the year, which is not the same as a year with no holidays.
+        var calendar = await db.HolidayCalendars.AsNoTracking().Include(h => h.Holidays).FirstOrDefaultAsync(h => h.Year == year, ct);
+        var holidays = calendar?.Holidays.Select(h => h.Date).ToHashSet();
+        var context = new MonthContext(year, month, policy.UnpaidLeaveDivisor, policy.Schedule, catalog, AppConstants.Payroll.DeductionCapRate, rates, holidays);
 
         // Everyone whose employment touches the month, including people who left in it and people now inactive. Only the
         // columns payroll needs are read: the IC number, passport and phone are not decrypted for this.
@@ -97,7 +100,8 @@ public static class PayrollRunInputs
                 .ToListAsync(ct))
             .GroupBy(l => l.EmployeeId)
             .ToDictionary(g => g.Key, g => g.Select(l => new PayrollLeaveRow(l.Id, l.LeaveType, DateOnly.FromDateTime(l.StartDate),
-                DateOnly.FromDateTime(l.EndDate), l.Hours, l.Status, l.StartTime, l.EndTime)).ToList());
+                DateOnly.FromDateTime(l.EndDate), l.Hours, l.Status, l.StartTime, l.EndTime,
+                l.CountingBasis, l.SkippedHolidays)).ToList());
 
         var items = (await db.PayItems.AsNoTracking()
                 .Where(i => runIds.Contains(i.EmployeeId) && i.From <= last && (i.To == null || i.To >= first))

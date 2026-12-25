@@ -10,9 +10,13 @@ namespace HRNexus.Application.Payroll;
 /// <summary>One row of a person's pay history (the monthly basic from <see cref="EffectiveFrom"/>).</summary>
 public sealed record SalaryRow(Guid Id, DateOnly EffectiveFrom, decimal Basic);
 
-/// <summary>The part of a leave request payroll needs (dates without a time zone, the stored hours, the status; the times are only used when hours were never stored).</summary>
+/// <summary>
+/// The part of a leave request payroll needs: dates without a time zone, the status, and the stored hours with the working week and
+/// day length they were counted with (null for rows from before it was kept) and the holidays they left out. The times are only used
+/// when the stored hours cannot be.
+/// </summary>
 public sealed record PayrollLeaveRow(Guid Id, string Type, DateOnly Start, DateOnly End, decimal? Hours, string Status,
-    string? StartTime = null, string? EndTime = null);
+    string? StartTime = null, string? EndTime = null, WorkSchedule? CountedWith = null, IReadOnlyCollection<DateOnly>? SkippedHolidays = null);
 
 /// <summary>An outstanding cash advance: what was lent, the monthly schedule if any, and what earlier runs already took back.</summary>
 public sealed record AdvanceRow(Guid Id, decimal Amount, DateOnly AdvanceDate, decimal? RepaymentPerMonth, decimal Repaid);
@@ -36,7 +40,10 @@ public sealed record PersonSource(
     decimal? Pcb,
     IReadOnlyList<AdjustmentRow>? Adjustments = null);
 
-/// <summary>The settings every person in one month's run is calculated with.</summary>
+/// <summary>
+/// The settings every person in one month's run is calculated with. The holidays are the year's, as entered today; null when nobody
+/// has entered that year.
+/// </summary>
 public sealed record MonthContext(
     int Year,
     int Month,
@@ -44,10 +51,11 @@ public sealed record MonthContext(
     WorkSchedule Company,
     LeaveCatalog Catalog,
     decimal DeductionCapRate,
-    IReadOnlyList<RateRule> Rates)
+    IReadOnlyList<RateRule> Rates,
+    IReadOnlySet<DateOnly>? Holidays)
 {
     public DateOnly First => new(Year, Month, 1);
-    public DateOnly Last  => new(Year, Month, DateTime.DaysInMonth(Year, Month));
+    public DateOnly Last => new(Year, Month, DateTime.DaysInMonth(Year, Month));
 }
 
 /// <summary>An unpaid-leave day before its cost is known (the run calculator prices it).</summary>
@@ -143,6 +151,7 @@ public static class PayrollInputBuilder
     private static List<UnpaidDayDraft> UnpaidDays(PersonSource p, MonthContext c, List<PayrollWarning> warnings)
     {
         var days = new List<UnpaidDayDraft>();
+        var holidaysUnknown = false;
         foreach (var leave in p.Leave)
         {
             var approved = leave.Status.Equals(AppConstants.Leave.Approved, StringComparison.OrdinalIgnoreCase);
@@ -166,16 +175,26 @@ public static class PayrollInputBuilder
             }
 
             var schedule = type.ScheduleFor(c.Company);
+            // A public holiday is paid, so it costs nothing, except to a type that counts every calendar day.
+            bool IsCharged(DateOnly d) =>
+                schedule.IsWorkingDay(d.DayOfWeek) && (type.CountsCalendarDays || c.Holidays?.Contains(d) != true);
+            var before = days.Count;
             if (leave.Start == leave.End)
             {
-                if (!schedule.IsWorkingDay(leave.Start.DayOfWeek)) continue;
+                if (!IsCharged(leave.Start)) continue;
                 var fraction = FractionOfDay(leave, schedule, warnings);
                 if (fraction > 0m) days.Add(new UnpaidDayDraft(leave.Start, fraction, leave.Id));
-                continue;
             }
-            for (var d = leave.Start > c.First ? leave.Start : c.First; d <= leave.End && d <= c.Last; d = d.AddDays(1))
-                if (schedule.IsWorkingDay(d.DayOfWeek)) days.Add(new UnpaidDayDraft(d, 1m, leave.Id));
+            else
+            {
+                for (var d = leave.Start > c.First ? leave.Start : c.First; d <= leave.End && d <= c.Last; d = d.AddDays(1))
+                    if (IsCharged(d)) days.Add(new UnpaidDayDraft(d, 1m, leave.Id));
+            }
+            holidaysUnknown |= c.Holidays is null && !type.CountsCalendarDays && days.Count > before;
         }
+        if (holidaysUnknown)
+            warnings.Add(new PayrollWarning("no-holiday-calendar",
+                $"The public holidays of {c.Year} are not entered, so unpaid leave on one of them was deducted.", Blocking: false));
         return OneDayAtMost(days, warnings);
     }
 
@@ -214,11 +233,17 @@ public static class PayrollInputBuilder
         }
     }
 
-    /// <summary>A single day of leave: the stored hours over the current working day (4 of 8 hours is half a day), never more than a day.</summary>
+    /// <summary>
+    /// A single day of leave: the stored hours over the working day they were counted with (4 of 8 hours is half a day; today's
+    /// for a row that did not keep it), never more than a day. Hours stored while the day was a holiday do not say what the
+    /// day costs now that it is not one, so those are counted from the times again.
+    /// </summary>
     private static decimal FractionOfDay(PayrollLeaveRow leave, WorkSchedule schedule, List<PayrollWarning> warnings)
     {
-        var workdayHours = schedule.WorkdayHours;
-        var stored = leave.Hours ?? HoursFromTimes(leave, schedule);
+        var countedWith = leave.CountedWith ?? schedule;
+        var workdayHours = countedWith.WorkdayHours;
+        var wasHoliday = leave.SkippedHolidays?.Contains(leave.Start) == true;
+        var stored = (wasHoliday ? null : leave.Hours) ?? HoursFromTimes(leave, countedWith);
         if (stored is not { } hours || workdayHours <= 0m) return 1m;
         var fraction = Math.Round(hours / workdayHours, 4);
         if (fraction <= 1m) return fraction;

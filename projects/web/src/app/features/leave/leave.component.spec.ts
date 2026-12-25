@@ -179,6 +179,20 @@ describe('LeaveComponent', () => {
       } finally { vi.useRealTimers(); }
     });
 
+    it('names the holiday on the calendar, and asks for a year it is turned to', () => {
+      addHoliday();
+      component.calYear.set(2026);
+      component.calMonth.set(5);
+      expect(component.calDays().filter(d => d.holiday).map(d => [d.day, d.holiday])).toEqual([[3, 'Founders Day']]);
+      component.selectCalDay('2026-06-03');
+      expect(component.selectedHoliday()).toBe('Founders Day');
+
+      component.calYear.set(2030);
+      component.calMonth.set(11);
+      component.nextCalMonth();
+      TestBed.inject(HttpTestingController).expectOne('/api/public-holidays?year=2031');
+    });
+
     it('reads the calendar again each time the page opens, so a change made today is used today', () => {
       component.ngOnInit();
       const year = new Date().getFullYear();

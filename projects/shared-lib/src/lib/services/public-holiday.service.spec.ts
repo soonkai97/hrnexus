@@ -62,6 +62,49 @@ describe('PublicHolidayService', () => {
     answer(2021, []);
   });
 
+  it('loadYear() reads a year again and passes a failure on, so the editor never starts from a wrong copy', () => {
+    service.ensure('2026-06-01', '2026-06-01');
+    answer(2026, []);
+    let got = 0;
+    service.loadYear(2026).subscribe((y) => (got = y.holidays.length));
+    answer(2026, [{ date: '2026-06-03', name: 'Founders Day' }]);
+    expect(got).toBe(1);
+    expect(service.names().get('2026-06-03')).toBe('Founders Day');
+
+    let failed = false;
+    service.loadYear(2027).subscribe({ error: () => (failed = true) });
+    http
+      .expectOne('/api/public-holidays?year=2027')
+      .flush(null, { status: 500, statusText: 'Error' });
+    expect(failed).toBe(true);
+  });
+
+  it('save() sends the version it was loaded with, and the forms use the saved year at once', () => {
+    let version = 0;
+    service
+      .save(2026, 3, [{ date: '2026-06-03', name: 'Founders Day' }])
+      .subscribe((y) => (version = y.version));
+
+    const req = http.expectOne('/api/public-holidays/2026');
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({
+      version: 3,
+      holidays: [{ date: '2026-06-03', name: 'Founders Day' }],
+    });
+    req.flush({ version: 4 });
+
+    expect(version).toBe(4);
+    expect(preview().hours).toBe(32);
+  });
+
+  it('a refused save changes nothing here', () => {
+    let status = 0;
+    service.save(2026, 1, []).subscribe({ error: (e) => (status = e.status) });
+    http.expectOne('/api/public-holidays/2026').flush({}, { status: 409, statusText: 'Conflict' });
+    expect(status).toBe(409);
+    expect(service.years().size).toBe(0);
+  });
+
   it('does not charge a holiday, and names it', () => {
     service.ensure('2026-06-01', '2026-06-05');
     answer(2026, [{ date: '2026-06-03', name: 'Founders Day' }]);

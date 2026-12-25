@@ -407,6 +407,7 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
     new Date(this.calYear(), this.calMonth(), 1).toLocaleString('en-US', { month: 'long', year: 'numeric' }));
 
   calDays = computed(() => {
+    const names = this.holidaySvc.names();
     const schedule = this.policySvc.schedule();
     const year  = this.calYear();
     const month = this.calMonth();
@@ -421,7 +422,7 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
         const to   = r.endDate.slice(0, 10);
         return iso >= from && iso <= to;
       });
-      return { day, iso, isNonWorking: !schedule.days.includes(date.getUTCDay() || 7), leaves };
+      return { day, iso, isNonWorking: !schedule.days.includes(date.getUTCDay() || 7), leaves, holiday: names.get(iso) ?? '' };
     });
   });
 
@@ -438,6 +439,7 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
   }
 
   loadCalRecords(): void {
+    this.holidaySvc.ensure(`${this.calYear()}-01-01`, '');
     const year  = this.calYear();
     const month = this.calMonth();
     const fmt   = (d: Date) => d.toISOString().slice(0, 10);
@@ -454,6 +456,7 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
   readonly todayIso = toLocalDateString(new Date());
 
   selectedCalDay = signal<string | null>(null);
+  selectedHoliday = computed(() => this.holidaySvc.names().get(this.selectedCalDay() ?? '') ?? '');
   selectedCalDayLeaves = computed(() => {
     const iso = this.selectedCalDay();
     if (!iso) return [];

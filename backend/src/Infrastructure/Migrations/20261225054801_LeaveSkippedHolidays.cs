@@ -16,7 +16,7 @@ namespace HRNexus.Infrastructure.Migrations
                 table: "LeaveRequests",
                 type: "date[]",
                 nullable: false,
-                defaultValue: new DateOnly[0]);
+                defaultValue: Array.Empty<DateOnly>());
         }
 
         /// <inheritdoc />

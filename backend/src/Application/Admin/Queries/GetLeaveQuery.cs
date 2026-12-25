@@ -15,7 +15,7 @@ public record GetLeaveQuery(
     int       Page      = 1,
     int       PageSize  = 10) : IRequest<PagedResult<LeaveDto>>;
 
-/// <param name="SkippedHolidays">Public holidays inside the leave that it was not charged for (yyyy-MM-dd), so a shorter figure is explained.</param>
+// SkippedHolidays: public holidays inside the leave that it was not charged for (yyyy-MM-dd), so a shorter figure is explained.
 public record LeaveDto(
     Guid     Id,
     Guid     EmployeeId,

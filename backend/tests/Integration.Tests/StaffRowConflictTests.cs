@@ -26,15 +26,16 @@ public class StaffRowConflictTests(PostgresFixture fx)
     private const string Password = "Correct@123";
     private static readonly PasswordHasher Hasher = new();
 
-    /// <summary>Runs <paramref name="meanwhile"/> once, just before the first save: after the command has read its row.</summary>
-    private sealed class JustBeforeFirstSave(Func<Task> meanwhile) : SaveChangesInterceptor
+    /// <summary>Runs <paramref name="meanwhile"/> once, just before a save (the first by default): after the command has read its row.</summary>
+    private sealed class JustBeforeSave(Func<Task> meanwhile, int save = 1) : SaveChangesInterceptor
     {
+        private int _saves;
         public bool Ran { get; private set; }
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (!Ran)
+            if (++_saves == save)
             {
                 Ran = true;
                 await meanwhile();
@@ -107,7 +108,7 @@ public class StaffRowConflictTests(PostgresFixture fx)
         var seeded = await SeedAsync(token);
         var id = seeded.Id;
         if (command == "activate") await ChangeAsync(id, s => s.Deactivate());
-        var clash = new JustBeforeFirstSave(() => WrongPasswordAsync(id));
+        var clash = new JustBeforeSave(() => WrongPasswordAsync(id));
         await using var db = fx.NewDb(clash);
         var audit = new AuditService(db, new NoUser());
         var ct = CancellationToken.None;
@@ -156,10 +157,19 @@ public class StaffRowConflictTests(PostgresFixture fx)
     public async Task BulkDeactivate_CountsEveryone_WhenOneRowClashes()
     {
         var ids = new List<Guid> { (await SeedAsync()).Id, (await SeedAsync()).Id, (await SeedAsync()).Id };
-        await using var db = fx.NewDb(new JustBeforeFirstSave(() => WrongPasswordAsync(ids[0])));
+        // Each person is saved on their own, so before the second save one is already done; clash on someone who is not.
+        var doneBefore = 0;
+        await using var db = fx.NewDb(new JustBeforeSave(async () =>
+        {
+            await using var other = fx.NewDb();
+            var left = await other.Staff.Where(s => ids.Contains(s.Id) && s.IsActive).Select(s => s.Id).ToListAsync();
+            doneBefore = ids.Count - left.Count;
+            foreach (var id in left) await WrongPasswordAsync(id);
+        }, save: 2));
 
         var count = await new BulkDeactivateStaffCommandHandler(db, new AuditService(db, new NoUser())).Handle(new(ids), CancellationToken.None);
 
+        Assert.Equal(1, doneBefore);
         Assert.Equal(3, count);
         await using var check = fx.NewDb();
         Assert.Equal(0, await check.Staff.CountAsync(s => ids.Contains(s.Id) && s.IsActive));
@@ -171,7 +181,7 @@ public class StaffRowConflictTests(PostgresFixture fx)
     public async Task TheRightPassword_IsRefused_WhenTheAccountWasLockedMeanwhile()
     {
         var staff = await SeedAsync();
-        await using var db = fx.NewDb(new JustBeforeFirstSave(async () =>
+        await using var db = fx.NewDb(new JustBeforeSave(async () =>
         {
             for (var i = 0; i < AppConstants.Lockout.MaxFailedAttempts; i++) await WrongPasswordAsync(staff.Id);
         }));
@@ -183,7 +193,7 @@ public class StaffRowConflictTests(PostgresFixture fx)
     public async Task TheOldPassword_IsRefused_WhenItWasResetMeanwhile()
     {
         var staff = await SeedAsync();
-        await using var db = fx.NewDb(new JustBeforeFirstSave(() => ChangeAsync(staff.Id, s => s.SetPasswordHash(Hasher.Hash("Changed@123")))));
+        await using var db = fx.NewDb(new JustBeforeSave(() => ChangeAsync(staff.Id, s => s.SetPasswordHash(Hasher.Hash("Changed@123")))));
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Login(db).Handle(new(staff.StaffId, Password), CancellationToken.None));
 

@@ -1,0 +1,89 @@
+@use 'styles/theme' as *;
+
+.differences {
+  margin: 0.75rem 0 1.25rem;
+  overflow: hidden;
+  border: 1px solid $border-glow;
+  border-radius: $radius-sm;
+  background: $bg-surface;
+}
+
+.differences-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: $text-primary;
+  text-align: left;
+  cursor: pointer;
+  transition: background $transition-fast;
+
+  &:hover {
+    background: $bg-raised;
+  }
+}
+
+.differences-title {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.differences-desc {
+  flex: 1;
+  min-width: 200px;
+}
+
+.differences-desc,
+.reason {
+  margin: 0;
+  color: $text-secondary;
+  font-size: 0.8rem;
+}
+
+.differences-body {
+  padding: 0.75rem;
+  border-top: 1px solid $border-subtle;
+}
+
+.differences-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+
+  &:empty {
+    display: none;
+  }
+}
+
+// Lets a long name shorten instead of pushing the type label out of the card.
+.who {
+  flex: 1;
+  min-width: 0;
+}
+
+.hours {
+  margin: 0;
+  color: $text-primary;
+  font-size: 1rem;
+
+  .pi {
+    margin: 0 0.35rem;
+    color: $text-muted;
+    font-size: 0.75rem;
+  }
+}
+
+.over {
+  margin: 0;
+  color: $danger;
+  font-size: 0.8rem;
+  font-weight: 600;
+}

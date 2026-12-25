@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { LeaveService, ApplyLeaveRequest } from './leave.service';
+import { LeaveHolidayDifference } from '../models';
 
 /**
  * LeaveService — HTTP transport for leave request and balance operations.
@@ -213,6 +214,20 @@ describe('LeaveService', () => {
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual({ ids: ['l1', 'l2'] });
       req.flush({ count: 2 });
+    });
+  });
+
+  describe('leave out of step with the holidays', () => {
+    it('reads the list and sends back only the figures that were shown', () => {
+      const items = [{ id: 'l1', hours: 40, newHours: 32 }] as LeaveHolidayDifference[];
+      service.getHolidayDifferences().subscribe(r => expect(r.items).toEqual(items));
+      http.expectOne('/api/admin/leave/holiday-differences').flush({ total: 1, items });
+
+      service.applyHolidays(items).subscribe();
+      const req = http.expectOne('/api/admin/leave/apply-holidays');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ items: [{ id: 'l1', hours: 32 }] });
+      req.flush({ count: 1 });
     });
   });
 

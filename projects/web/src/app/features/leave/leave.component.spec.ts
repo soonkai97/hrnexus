@@ -127,6 +127,15 @@ describe('LeaveComponent', () => {
   }
 
   describe('public holidays', () => {
+    it('after hours are updated the calendar keeps its month instead of one page of the table', () => {
+      component.viewMode.set('calendar');
+      mockLeaveSvc.getAll.mockClear();
+      component.onHolidaysApplied();
+      const sizes = mockLeaveSvc.getAll.mock.calls.map(([p]) => p.pageSize);
+      expect(sizes).not.toContain(component.pageSize);
+      expect(mockLeaveSvc.getAll).toHaveBeenCalledWith(expect.objectContaining({ dateFrom: expect.any(String) }));
+    });
+
     it('records leave across a holiday with the hours the server charges', () => {
       addHoliday();
       component.openAdd();

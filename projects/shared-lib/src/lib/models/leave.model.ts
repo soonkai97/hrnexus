@@ -65,6 +65,27 @@ export interface StaffLeaveBalance {
   types?: LeaveTypeBalance[]; // one line per leave type of the catalogue (Phase 7q)
 }
 
+/** Leave counted with other public holidays than the calendar has now. */
+export interface LeaveHolidayDifference {
+  id: string;
+  employeeId: string;
+  staffId: string;
+  staffName: string;
+  leaveType: string;
+  startDate: string;   // yyyy-MM-dd
+  endDate: string;     // yyyy-MM-dd
+  status: string;
+  hours: number;
+  /** What it would cost by the calendar as it is. */
+  newHours: number;
+  /** Holidays it is still charged for. */
+  added: { date: string; name: string }[];
+  /** Dates it was not charged for that are no longer holidays. */
+  removed: string[];
+  /** It can take the person over their balance. */
+  overBalance: boolean;
+}
+
 export interface LeaveSummary {
   employeeId: string;
   staffId: string;

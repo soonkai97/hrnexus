@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { LeaveBalance, LeavePatternWarning, LeaveRecord, LeaveSummary, StaffLeaveBalance, UpsertLeaveRequest } from '../models';
+import { LeaveBalance, LeaveHolidayDifference, LeavePatternWarning, LeaveRecord, LeaveSummary, StaffLeaveBalance, UpsertLeaveRequest } from '../models';
 
 export interface LeavePagedResult {
   items: LeaveRecord[];
@@ -65,6 +65,17 @@ export class LeaveService {
   /** Admin: bulk-mark a list of leave requests as "no-show" (rostered but did not turn up). */
   bulkMarkNoShow(ids: string[]): Observable<{ count: number }> {
     return this.http.post<{ count: number }>('/api/admin/leave/bulk-no-show', { ids });
+  }
+
+  /** Admin: leave whose hours no longer match the holiday calendar (the first 100, and how many there are). */
+  getHolidayDifferences(): Observable<{ total: number; items: LeaveHolidayDifference[] }> {
+    return this.http.get<{ total: number; items: LeaveHolidayDifference[] }>('/api/admin/leave/holiday-differences');
+  }
+
+  /** Admin: give these leaves the new hours that were shown; refused (409) when any figure has moved since. */
+  applyHolidays(items: LeaveHolidayDifference[]): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>('/api/admin/leave/apply-holidays',
+      { items: items.map(i => ({ id: i.id, hours: i.newHours })) });
   }
 
   /** Admin: aggregated leave usage summary per employee for a year. */

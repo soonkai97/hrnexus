@@ -894,7 +894,7 @@ Rules the leave handlers enforce; each has a test in `LeaveFixesTests` (`docs/pr
   The `hours` in a request body is ignored. The frontend mirrors the rule in `leaveHours()` (shared-lib); both
   are tested against `tests/fixtures/leave-hours.json`, so change the rule and the fixture together. Leave
   longer than the policy's limit (default 30 days) is refused.
-- **Public holidays are not charged** (Phase 7s-c1): for a type that counts working days, a date in the company's calendar
+- **Public holidays are not charged** (Phase 7s-c1, `docs/architecture/adr-public-holidays.md`): for a type that counts working days, a date in the company's calendar
   (`HolidayCalendar`, `/api/public-holidays`) that falls on a working day costs nothing, and a leave of holidays only is a 400.
   Calendar-day types ignore the calendar. The request keeps what it skipped in `LeaveRequest.SkippedHolidays` (shown by the leave
   list), and the year split reads that, never today's calendar, so **saving a calendar moves no leave already recorded**.
@@ -1274,9 +1274,9 @@ dotnet test
 | shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
 | web components | 24 | 685 | ✅ |
 | backend Application.Tests | — | 1174 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 116 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 117 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
-| E2E (Playwright) | 19 | 85 | ✅ |
+| E2E (Playwright) | 20 | 89 | ✅ |
 
 **Mandate**: Before marking any feature "done", confirm the scan returns 0 gaps and all tests pass. Surface any skipped tests explicitly — do NOT mark complete with silent gaps.
 
@@ -1390,7 +1390,7 @@ npx ng test web        --no-watch   # 685 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1308 tests (1174 Application + 116 Integration + 18 Infrastructure)
+dotnet test                          # 1309 tests (1174 Application + 117 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```
@@ -1440,6 +1440,7 @@ PW_CHANNEL=msedge npm run test:e2e   # use the installed Edge/Chrome when Playwr
 | `tests/e2e/admin/roles.spec.ts` | Roles page renders, role table, Add role dialog |
 | `tests/e2e/admin/leave.spec.ts` | Leave page, filters, Record Leave dialog, summary pills |
 | `tests/e2e/admin/leave-holidays.spec.ts` | Leave out of step with the public holidays: the panel opens, own leave has no button, the shown figure is what is sent (list supplied by the test) |
+| `tests/e2e/admin/public-holidays.spec.ts` | Public holidays on the real server, in the year 2001: employee reads but cannot save or apply, a holiday added on the page leaves recorded leave at 40h until Update makes it 32h, new leave costs 32h, stale save 409, leave on the holiday alone 400 |
 | `tests/e2e/admin/leave-types.spec.ts` | Leave types: employee reads but cannot change, admin-only type refused to staff, 98-day maternity accepted (784h) and 99 refused, add and switch off a type on the policy page, stale save 409 |
 | `tests/e2e/admin/policy.spec.ts` | Company policy: employee reads but cannot save, invalid and stale saves refused, Mon-Sat switch on the page makes Saturday leave valid (then restored) |
 | `tests/e2e/admin/permissions.spec.ts` | Permission-gated pages, per-user grant/revoke override, 403 vs 200 on a protected endpoint |

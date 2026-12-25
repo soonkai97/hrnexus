@@ -1,6 +1,6 @@
 # Phase 7s: Public holiday calendar
 
-> **Status:** `In progress`: 7s-a to 7s-e are built, on the assumed answers to the counsel questions C1 to C3 and the accountant questions P1, P2 and P4 (still to be confirmed before go-live)
+> **Status:** `Complete`: 7s-a to 7s-g are built, on the assumed answers to the counsel questions C1 to C3 and the accountant questions P1, P2 and P4 (still to be confirmed before go-live)
 > **Created:** 2026-12-22 | **Updated:** 2026-12-25
 > **Depends on:** Phases 7l, 7m, 7q and 8 (all merged)
 > **Why now:** public holidays were never modelled (deferred by 7l, 7m, 7q and 8). A holiday inside annual leave is charged to the balance, and a holiday inside unpaid leave is deducted from pay. Both must be fixed before payroll goes live.
@@ -174,18 +174,18 @@ Order: a, b, c1, c2; d any time after b; e and f after c2; g last. Payroll must 
 
 ## Validation criteria
 
-- [ ] With no calendar saved, the existing leave and payroll tests pass unchanged (apart from any that assert D1)
-- [ ] A working-week change no longer changes the balance of leave already recorded
-- [ ] Changing the working week or day length changes neither year's share of a cross-year request
-- [ ] A full month of unpaid leave with a late holiday offers no refund
-- [ ] Annual leave across a mid-week holiday charges one day less; maternity across it does not change
-- [ ] A cross-year request's two year shares add up to its stored hours
-- [ ] Unpaid leave across a holiday deducts one day less; a holiday added after lock is offered once as a refund, and not again once answered
-- [ ] Saving a calendar changes no leave hours; applying does, with audit rows; own leave is refused
-- [ ] An employee can read the calendar and gets 403 on `PUT` and on apply
-- [ ] The shared fixture passes in both stacks
-- [ ] `dotnet test`, `npx ng test`, builds, ESLint, Prettier ratchet, `dotnet format` clean; E2E green
-- [ ] Multi-perspective review (`REVIEW_CHECKLIST.md`)
+- [x] With no calendar saved, the existing leave and payroll tests pass unchanged (apart from any that assert D1). Only signatures and setup were edited, no expected figure
+- [x] A working-week change no longer changes the balance of leave already recorded
+- [x] Changing the working week or day length changes neither year's share of a cross-year request
+- [x] A full month of unpaid leave with a late holiday offers no refund
+- [x] Annual leave across a mid-week holiday charges one day less; maternity across it does not change
+- [x] A cross-year request's two year shares add up to its stored hours
+- [x] Unpaid leave across a holiday deducts one day less; a holiday added after lock is offered once as a refund, and not again once answered
+- [x] Saving a calendar changes no leave hours; applying does, with audit rows; own leave is refused
+- [x] An employee can read the calendar and gets 403 on `PUT` and on apply
+- [x] The shared fixture passes in both stacks
+- [x] `dotnet test`, `npx ng test`, builds, ESLint, Prettier ratchet, `dotnet format` clean (apart from old column alignment in three files); E2E green
+- [x] Multi-perspective review (`REVIEW_CHECKLIST.md`)
 
 ---
 
@@ -245,8 +245,24 @@ Plan review by the opus reviewer (22 Dec 2026), read from the code; no tests run
 | The calendar page was ordered before the service it needs                                                                  | Planning    | Medium   | all           | Order corrected, server and frontend leave steps split                      |
 | Legacy rows without hours, a frontend vector that cannot be asserted, unexplained shorter figures, carry-over before apply | Various     | Low      | 7s-a, c, f    | Addressed in Design                                                         |
 
+### Closing review (25 Dec 2026)
+
+Seven-perspective review of the whole phase by the opus reviewer, read from the code at `376274d0`; no tests run by the reviewer. It matched every validation criterion above except the test gate to a named test. No P1.
+
+| Issue                                                                                                                                                                                                                                      | Perspective           | Severity | Resolution                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payroll picks the days of unpaid leave by today's working week (`PayrollInputBuilder.UnpaidDays`), balances by the week the leave was recorded with. After a change from Mon-Fri to Mon-Sat, leave recorded as 5 days can be deducted as 6 | Architecture          | P2       | **Open, owner to decide:** it changes pay, and it was so before this phase. Suggested: use the recorded week. A locked month already compares under the week its run was made with, so that comparison must keep offering nothing for a week change |
+| The out-of-step list loaded the whole staff record, and so decrypted IC and passport numbers, to show a name                                                                                                                               | Security, Performance | P3       | Fixed: only the staff number and name are read (`TheOutOfStepList_ReadsNoIdentityNumbers`)                                                                                                                                                          |
+| Maternity or paternity leave marked no-show keeps its seven-day basis, so a holiday on a weekend lists it as out of step                                                                                                                   | Correctness           | P3       | Accepted: rare, and no balance or pay depends on it                                                                                                                                                                                                 |
+| The leave page needs `leave.approve` while the update needs `leave.manage`, so someone with only the second cannot open it                                                                                                                 | Product               | Note     | As the page's other `leave.manage` actions; no change                                                                                                                                                                                               |
+| When the calendar cannot be loaded the leave form shows the full cost without saying so                                                                                                                                                    | Product               | Note     | The server still charges correctly; no change                                                                                                                                                                                                       |
+
+The browser tests cannot use a real year, because a saved year cannot be un-saved: `public-holidays.spec.ts` runs in 2001 against the real server and empties it again.
+
+---
+
 ## Sign-off
 
-- [ ] All validation criteria met
-- [ ] Review completed (all 7 perspectives)
-- [ ] CLAUDE.md updated (leave rules, payroll run, company policy)
+- [x] All validation criteria met
+- [x] Review completed (all 7 perspectives)
+- [x] CLAUDE.md updated (leave rules, payroll run, company policy)

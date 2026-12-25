@@ -13,10 +13,12 @@ public sealed record SalaryRow(Guid Id, DateOnly EffectiveFrom, decimal Basic);
 /// <summary>
 /// The part of a leave request payroll needs: dates without a time zone, the status, and the stored hours with the working week and
 /// day length they were counted with (null for rows from before it was kept) and the holidays they left out. The times are only used
-/// when the stored hours cannot be.
+/// when the stored hours cannot be. AlreadyDeducted is set when a paid month is looked at again: dates its run deducted for this leave,
+/// which cost pay whatever week the leave was counted by since.
 /// </summary>
 public sealed record PayrollLeaveRow(Guid Id, string Type, DateOnly Start, DateOnly End, decimal? Hours, string Status,
-    string? StartTime = null, string? EndTime = null, WorkSchedule? CountedWith = null, IReadOnlyCollection<DateOnly>? SkippedHolidays = null);
+    string? StartTime = null, string? EndTime = null, WorkSchedule? CountedWith = null, IReadOnlyCollection<DateOnly>? SkippedHolidays = null,
+    IReadOnlySet<DateOnly>? AlreadyDeducted = null);
 
 /// <summary>An outstanding cash advance: what was lent, the monthly schedule if any, and what earlier runs already took back.</summary>
 public sealed record AdvanceRow(Guid Id, decimal Amount, DateOnly AdvanceDate, decimal? RepaymentPerMonth, decimal Repaid);
@@ -174,10 +176,10 @@ public static class PayrollInputBuilder
                 continue;
             }
 
-            var schedule = type.ScheduleFor(c.Company);
+            var schedule = CountedBy(leave, type, c.Company);
             // A public holiday is paid, so it costs nothing, except to a type that counts every calendar day.
             bool IsCharged(DateOnly d) =>
-                schedule.IsWorkingDay(d.DayOfWeek) && (type.CountsCalendarDays || c.Holidays?.Contains(d) != true);
+                (schedule.IsWorkingDay(d.DayOfWeek) || leave.AlreadyDeducted?.Contains(d) == true) && (type.CountsCalendarDays || c.Holidays?.Contains(d) != true);
             var before = days.Count;
             if (leave.Start == leave.End)
             {
@@ -196,6 +198,18 @@ public static class PayrollInputBuilder
             warnings.Add(new PayrollWarning("no-holiday-calendar",
                 $"The public holidays of {c.Year} are not entered, so unpaid leave on one of them was deducted.", Blocking: false));
         return OneDayAtMost(days, warnings);
+    }
+
+    /// <summary>
+    /// The week a leave costs pay by: the one it was recorded with, so pay agrees with the leave record after the company changes
+    /// its working week; today's for a row that did not keep one. A type that counts calendar days always counts all seven.
+    /// </summary>
+    private static WorkSchedule CountedBy(PayrollLeaveRow leave, LeaveTypeDefinition type, WorkSchedule company)
+    {
+        if (type.CountsCalendarDays || leave.CountedWith is not { } recorded) return type.ScheduleFor(company);
+        // Calendar-day leave marked no-show keeps the seven days it was counted by, but a no-show costs working days only.
+        // (A company that really worked seven days and stopped looks the same; its leave then costs the shorter week.)
+        return recorded.IsoDays.Length == 7 ? company : recorded;
     }
 
     /// <summary>A date costs one day of pay at most, whatever the data says (two leaves should never cover the same day, but old data or a race could).</summary>

@@ -15,14 +15,12 @@ describe('PublicHolidayService', () => {
   const thisYear = new Date().getFullYear();
 
   const answer = (year: number, holidays: PublicHoliday[] | null) =>
-    http
-      .expectOne(`/api/public-holidays?year=${year}`)
-      .flush({
-        year,
-        saved: holidays !== null,
-        version: holidays ? 1 : 0,
-        holidays: holidays ?? [],
-      });
+    http.expectOne(`/api/public-holidays?year=${year}`).flush({
+      year,
+      saved: holidays !== null,
+      version: holidays ? 1 : 0,
+      holidays: holidays ?? [],
+    });
 
   /** Mon 1 to Fri 5 June 2026 unless told otherwise. */
   const preview = (start = '2026-06-01', end = '2026-06-05', countsCalendarDays = false) =>

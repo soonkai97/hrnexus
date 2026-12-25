@@ -793,7 +793,7 @@ public class PayrollAdjustmentTests
     }
 
     [Fact]
-    public async Task A_newer_offer_replaces_a_dismissed_one_so_the_old_answer_cannot_be_switched_back_on()
+    public async Task Answering_a_newer_offer_removes_the_dismissal_it_covers_so_that_cannot_be_switched_back_on()
     {
         var (c, leave) = await LockedWithLeaveUpToAsync(7);
         await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 6);
@@ -805,9 +805,38 @@ public class PayrollAdjustmentTests
 
         // The two-day offer covers the dismissed day. Left on the page, that day could be switched again after the newer
         // offer was answered, pass for the latest answer and hide a later refund.
-        var a = Assert.Single(await AdjustmentsAsync(c, run));
-        Assert.NotEqual(first.Id, a.Id);
-        Assert.Equal(("proposed", "refund"), (a.Status, a.Kind));
+        var newer = Assert.Single(await AdjustmentsAsync(c, run), a => a.Status == "proposed");
+        // Keeping both would pay the first day back twice.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Decide(c, run, first.Id, keep: true));
+        c.Kit.Db.ChangeTracker.Clear();
+        await Decide(c, run, newer.Id, keep: true);
+
+        var left = Assert.Single(await AdjustmentsAsync(c, run));
+        Assert.Equal((newer.Id, "kept"), (left.Id, left.Status));
+    }
+
+    [Fact]
+    public async Task An_open_offer_survives_a_second_recalculation_when_an_earlier_run_dismissed_the_same_days()
+    {
+        var (c, leave) = await LockedWithLeaveUpToAsync(5);            // three days
+        await ChangeLeaveAsync(c, leave.Id, unpaidUpTo: 1);
+        await AnswerAndLockAsync(c, 2026, 11, keep: false);           // two days back, dismissed
+        await MoveAsync(Oct(3));                                      // a Saturday: no unpaid day left
+        var december = await StartAfterAsync(c, 2026, 12);
+        await Decide(c, december, Assert.Single(await AdjustmentsAsync(c, december)).Id, keep: false);   // all three, dismissed
+        await MoveAsync(Oct(1));                                      // one day again: two days are offered once more
+        await Recalculate(c, december);
+        var offer = Assert.Single(await AdjustmentsAsync(c, december), a => a.Status == "proposed");
+
+        await Recalculate(c, december);   // for example because someone else's pay changed
+
+        Assert.Equal(offer.Id, Assert.Single(await AdjustmentsAsync(c, december), a => a.Status == "proposed").Id);
+
+        async Task MoveAsync(DateTime day)
+        {
+            (await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leave.Id)).Update("unpaid", day, day, null, null, 8m, null, "approved");
+            await c.Kit.Db.SaveChangesAsync();
+        }
     }
 
     // ── who and when ─────────────────────────────────────────────────────────────

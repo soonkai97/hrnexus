@@ -1,3 +1,4 @@
+using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
 using MediatR;
 
@@ -12,7 +13,9 @@ public record SetStaffHiddenCommand(Guid Id, bool Hidden) : IRequest;
 
 public class SetStaffHiddenCommandHandler(IAppDbContext db) : IRequestHandler<SetStaffHiddenCommand>
 {
-    public async Task Handle(SetStaffHiddenCommand req, CancellationToken ct)
+    public Task Handle(SetStaffHiddenCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
+
+    private async Task SaveAsync(SetStaffHiddenCommand req, CancellationToken ct)
     {
         var staff = await db.Staff.FindAsync([req.Id], ct)
             ?? throw new KeyNotFoundException($"Employee {req.Id} not found.");

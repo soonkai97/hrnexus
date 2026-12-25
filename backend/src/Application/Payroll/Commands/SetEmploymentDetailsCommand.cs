@@ -1,3 +1,4 @@
+using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
 using HRNexus.Application.Payroll.Commands.Run;
 using HRNexus.Domain.Constants;
@@ -12,7 +13,9 @@ public record SetEmploymentDetailsCommand(Guid EmployeeId, string CitizenshipSta
 public class SetEmploymentDetailsCommandHandler(IAppDbContext db, IAuditService audit)
     : IRequestHandler<SetEmploymentDetailsCommand>
 {
-    public async Task Handle(SetEmploymentDetailsCommand req, CancellationToken ct)
+    public Task Handle(SetEmploymentDetailsCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
+
+    private async Task SaveAsync(SetEmploymentDetailsCommand req, CancellationToken ct)
     {
         var status = req.CitizenshipStatus?.Trim().ToLowerInvariant() ?? "";
         if (status is not (AppConstants.Payroll.Citizen or AppConstants.Payroll.PermanentResident))

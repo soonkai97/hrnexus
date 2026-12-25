@@ -2,6 +2,7 @@ using HRNexus.Application.Common.Interfaces;
 using HRNexus.Infrastructure.Auth;
 using HRNexus.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Testcontainers.PostgreSql;
 using Xunit;
@@ -47,11 +48,12 @@ public sealed class PostgresFixture : IAsyncLifetime
     /// context — DbContext is not thread-safe — so callers building parallel races create several.
     /// Retry-on-failure is enabled to mirror production (the execution strategy retries 40001
     /// serialization failures), which is exactly the mechanism the Serializable test relies on.</summary>
-    public AppDbContext NewDb()
+    public AppDbContext NewDb(params IInterceptor[] interceptors)
     {
         var opts = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(ConnectionString, npgsql => npgsql.EnableRetryOnFailure(
                 maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(5), errorCodesToAdd: null))
+            .AddInterceptors(interceptors)
             .Options;
         return new AppDbContext(opts, new TestCurrentUser(), Encryptor);
     }

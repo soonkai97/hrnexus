@@ -57,6 +57,14 @@ public class StaffConfiguration(IFieldEncryptor encryptor) : IEntityTypeConfigur
         // 0 rows (token already rotated) and throws DbUpdateConcurrencyException.
         b.Property(e => e.RefreshToken).IsConcurrencyToken();
 
+        // The lockout state too: wrong passwords sent at the same moment would otherwise each read the same count and
+        // overwrite one another, so parallel guesses would hardly count. LoginCommand starts again when it loses.
+        b.Property(e => e.AccessFailedCount).IsConcurrencyToken();
+        b.Property(e => e.LockoutEnd).IsConcurrencyToken();
+        // And the password: a sign-in still checking the old one must not win against a reset. Commands that change a staff
+        // row use StaffRowRetry, because every sign-in attempt now competes with them.
+        b.Property(e => e.PasswordHash).IsConcurrencyToken();
+
         b.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
         b.Property(e => e.CreatedBy).HasMaxLength(100);
         b.Property(e => e.ModifiedAt).HasColumnType("timestamp with time zone");

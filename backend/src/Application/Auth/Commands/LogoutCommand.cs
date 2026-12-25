@@ -1,3 +1,4 @@
+using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,9 @@ public record LogoutCommand(string RefreshToken) : IRequest;
 
 public class LogoutCommandHandler(IAppDbContext db) : IRequestHandler<LogoutCommand>
 {
-    public async Task Handle(LogoutCommand req, CancellationToken ct)
+    public Task Handle(LogoutCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
+
+    private async Task SaveAsync(LogoutCommand req, CancellationToken ct)
     {
         var employee = await db.Staff
             .FirstOrDefaultAsync(e => e.RefreshToken == req.RefreshToken, ct);

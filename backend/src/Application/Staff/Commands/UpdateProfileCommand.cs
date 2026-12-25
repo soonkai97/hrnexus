@@ -9,7 +9,9 @@ public record UpdateProfileCommand(Guid EmployeeId, string? PhoneNumber) : IRequ
 
 public class UpdateProfileCommandHandler(IAppDbContext db) : IRequestHandler<UpdateProfileCommand>
 {
-    public async Task Handle(UpdateProfileCommand req, CancellationToken ct)
+    public Task Handle(UpdateProfileCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
+
+    private async Task SaveAsync(UpdateProfileCommand req, CancellationToken ct)
     {
         var emp = await db.Staff.FirstOrDefaultAsync(e => e.Id == req.EmployeeId, ct)
             ?? throw new KeyNotFoundException("Employee not found.");

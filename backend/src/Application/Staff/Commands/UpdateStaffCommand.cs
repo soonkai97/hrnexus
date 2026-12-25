@@ -21,7 +21,9 @@ public record UpdateStaffCommand(
 
 public class UpdateStaffCommandHandler(IAppDbContext db, IAuditService audit) : IRequestHandler<UpdateStaffCommand>
 {
-    public async Task Handle(UpdateStaffCommand req, CancellationToken ct)
+    public Task Handle(UpdateStaffCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
+
+    private async Task SaveAsync(UpdateStaffCommand req, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.FirstName)) throw new ArgumentException("First name is required.");
 
@@ -68,7 +70,7 @@ public class UpdateStaffCommandHandler(IAppDbContext db, IAuditService audit) : 
             PhoneNormalizer.Normalize(req.PhoneNumber),
             req.IcNo, req.PassportNo, req.DateOfBirth);
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
         {
             // Unique constraint race: another request claimed the same StaffId or Email
             // between our AnyAsync checks and this save. Re-check to give a precise message.

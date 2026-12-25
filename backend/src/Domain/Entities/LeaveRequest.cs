@@ -15,6 +15,7 @@ public class LeaveRequest
     public decimal? Hours      { get; private set; }  // explicit hours, null for pre-migration records
     public int?     CountedDaysMask  { get; private set; }  // the days <see cref="Hours"/> was counted by (bit mask of ISO weekdays)
     public decimal? CountedDayHours  { get; private set; }  // and the length of one of those days
+    public DateOnly[] SkippedHolidays { get; private set; } = [];  // and the public holidays it was not charged for
     public string?  Notes            { get; private set; }
     public string?  RejectionReason  { get; private set; }  // set by manager when rejecting
     public string   Status           { get; private set; } = default!; // pending | approved | rejected | cancelled
@@ -70,13 +71,14 @@ public class LeaveRequest
         CountedDaysMask is { } mask && CountedDayHours is { } hours ? new WorkSchedule(mask, hours) : null;
 
     /// <summary>
-    /// Keeps the schedule the hours were counted with, so a later change of the working week or day length moves
-    /// neither the hours nor the share of them each year carries. Call it whenever the hours are calculated.
+    /// Keeps the schedule and holidays the hours were counted with, so a later change of the working week, day length or
+    /// holiday calendar moves neither the hours nor the share of them each year carries. Call it whenever the hours are calculated.
     /// </summary>
-    public void RecordCountingBasis(WorkSchedule schedule)
+    public void RecordCountingBasis(WorkSchedule schedule, DateOnly[] skippedHolidays)
     {
         CountedDaysMask = schedule.DaysMask;
         CountedDayHours = schedule.WorkdayHours;
+        SkippedHolidays = skippedHolidays;
     }
 
     public void Cancel()

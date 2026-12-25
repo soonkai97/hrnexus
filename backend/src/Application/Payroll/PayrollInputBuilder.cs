@@ -206,7 +206,7 @@ public static class PayrollInputBuilder
         try
         {
             var day = leave.Start.ToDateTime(TimeOnly.MinValue);
-            return LeaveHoursCalculator.Calculate(day, day, leave.StartTime, leave.EndTime, schedule);
+            return LeaveHoursCalculator.Calculate(day, day, leave.StartTime, leave.EndTime, schedule, []).Hours;
         }
         catch (ArgumentException)
         {

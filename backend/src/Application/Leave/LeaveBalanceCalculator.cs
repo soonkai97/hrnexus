@@ -24,9 +24,9 @@ public record LeaveTypeBalanceDto(
     decimal? PoolUsed,
     decimal? Remaining);
 
-/// <summary>A leave as the balances read it: type, dates, stored hours and the schedule they were counted with.</summary>
+/// <summary>A leave as the balances read it: type, dates, stored hours, and the schedule and holidays they were counted with.</summary>
 public record LeaveRow(string LeaveType, DateTime StartDate, DateTime EndDate, decimal? Hours,
-    int? CountedDaysMask, decimal? CountedDayHours);
+    int? CountedDaysMask, decimal? CountedDayHours, DateOnly[] SkippedHolidays);
 
 /// <summary>What the views show for one person and year; the old fixed fields are kept next to <see cref="Types"/>.</summary>
 public record LeaveBalanceResult(
@@ -58,7 +58,7 @@ public static class LeaveBalanceCalculator
         var schedule = leave is { CountedDaysMask: { } mask, CountedDayHours: { } dayHours }
             ? new WorkSchedule(mask, dayHours)
             : catalog.ScheduleFor(leave.LeaveType, company);
-        var hours = LeaveHoursCalculator.HoursInYear(leave.StartDate, leave.EndDate, leave.Hours, year, schedule);
+        var hours = LeaveHoursCalculator.HoursInYear(leave.StartDate, leave.EndDate, leave.Hours, year, schedule, leave.SkippedHolidays);
         return catalog.Find(leave.LeaveType)?.Pool == LeavePools.Own
             ? hours * company.WorkdayHours / schedule.WorkdayHours
             : hours;

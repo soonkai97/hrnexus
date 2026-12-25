@@ -889,7 +889,12 @@ Rules the leave handlers enforce; each has a test in `LeaveFixesTests` (`docs/pr
   working day is a 400.
   The `hours` in a request body is ignored. The frontend mirrors the rule in `leaveHours()` (shared-lib); both
   are tested against `tests/fixtures/leave-hours.json`, so change the rule and the fixture together. Leave
-  longer than the policy's limit (default 30 days) is refused. Public holidays are not modelled yet (Phase 8).
+  longer than the policy's limit (default 30 days) is refused.
+- **Public holidays are not charged** (Phase 7s-c1): for a type that counts working days, a date in the company's calendar
+  (`HolidayCalendar`, `/api/public-holidays`) that falls on a working day costs nothing, and a leave of holidays only is a 400.
+  Calendar-day types ignore the calendar. The request keeps what it skipped in `LeaveRequest.SkippedHolidays` (shown by the leave
+  list), and the year split reads that, never today's calendar, so **saving a calendar moves no leave already recorded**.
+  The frontend preview (7s-c2) and payroll (7s-d) do not know holidays yet.
 - **Stored hours are what a leave costs** (Phase 7s-a): `LeaveRequest.CountedDaysMask` and `CountedDayHours` keep the
   days and day length `Hours` was counted with (all seven days for a calendar-day type). `UpsertLeaveCommand` records them
   whenever it calculates hours; status-only edits and bulk actions keep them. Balances, the balance check and carry-over
@@ -1244,14 +1249,14 @@ Set-Location backend
 dotnet test
 ```
 
-### Baseline — as of 2026-12-04, after 8f-2 (0 gaps, all green)
+### Baseline — as of 2026-12-25, after 7s-c1 (0 gaps, all green)
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
 | shared-lib (services + stores + guards + auth) | 40 | 385 | ✅ |
 | web components | 22 | 649 | ✅ |
-| backend Application.Tests | — | 1021 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 92 | ✅ |
+| backend Application.Tests | — | 1113 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 97 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
 | E2E (Playwright) | 18 | 84 | ✅ |
 
@@ -1367,7 +1372,7 @@ npx ng test web        --no-watch   # 649 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1131 tests (1021 Application + 92 Integration + 18 Infrastructure)
+dotnet test                          # 1228 tests (1113 Application + 97 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

@@ -288,6 +288,10 @@ namespace HRNexus.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.PrimitiveCollection<DateOnly[]>("SkippedHolidays")
+                        .IsRequired()
+                        .HasColumnType("date[]");
+
                     b.Property<DateTime>("StartDate")
                         .HasColumnType("timestamp with time zone");
 

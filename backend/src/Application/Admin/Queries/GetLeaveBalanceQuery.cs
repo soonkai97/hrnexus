@@ -50,7 +50,7 @@ public class GetLeaveBalanceQueryHandler(IAppDbContext db, IDateTimeProvider dt)
                      && l.Status != "cancelled"
                      && l.StartDate <= endOfYear
                      && l.EndDate   >= startOfYear)
-            .Select(l => new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours, l.CountedDaysMask, l.CountedDayHours))
+            .Select(l => new LeaveRow(l.LeaveType, l.StartDate, l.EndDate, l.Hours, l.CountedDaysMask, l.CountedDayHours, l.SkippedHolidays))
             .ToListAsync(ct);
         // A leave across New Year is charged to each year by the days that fall in it (counted by the type's schedule).
         var b = LeaveBalanceCalculator.Compute(catalog, policy.Schedule, countedLeaves, year, annualEnt, sickEnt);

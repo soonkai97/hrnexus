@@ -148,6 +148,7 @@ export interface PayrollAdjustment {
   name: string;
   /** "refund" adds pay back; "recovery" takes pay back. Days and amount are always positive. */
   kind: 'refund' | 'recovery';
+  /** 0 when only the dates of the leave changed, so the number of days does not explain the amount. */
   days: number;
   amount: number;
   sourceYear: number;

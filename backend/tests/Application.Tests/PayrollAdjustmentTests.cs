@@ -216,6 +216,183 @@ public class PayrollAdjustmentTests
         Assert.Equal(("refund", Day), (a.Kind, a.Amount));
     }
 
+    // ── a raise inside the leave ─────────────────────────────────────────────────
+    // RM 2,600 up to 15 October (RM 100 a day) and RM 5,200 from the 16th (RM 200 a day), on unpaid leave from Monday 12
+    // to Tuesday 20 October: four days at 100 and three at 200. The days are not worth the same, so an average is wrong.
+
+    private static async Task<(Ctx C, E.LeaveRequest Leave)> LockedAcrossARaiseAsync(params int[] holidays)
+    {
+        var c = await CompanyWithARaiseAsync(holidays);
+        var leave = await UnpaidRangeAsync(c, Oct(12), Oct(20));
+        await LockAsync(c, await Start(c, 2026, 10));
+        return (c, leave);
+    }
+
+    private static async Task<Ctx> CompanyWithARaiseAsync(params int[] holidays)
+    {
+        var c = await CompanyAsync();
+        c.Kit.Db.SalaryProfiles.Add(E.SalaryProfile.Create(c.Alice.Id, new DateOnly(2026, 10, 1), 2600m, "monthly", null, null, null));
+        c.Kit.Db.SalaryProfiles.Add(E.SalaryProfile.Create(c.Alice.Id, new DateOnly(2026, 10, 16), 5200m, "monthly", null, null, null));
+        if (holidays.Length > 0) await SaveHolidaysAsync(c, holidays);
+        await c.Kit.Db.SaveChangesAsync();
+        return c;
+    }
+
+    private static void WorkMondayToSaturday(Ctx c)
+    {
+        var policy = E.CompanyPolicy.Default();
+        policy.Update([1, 2, 3, 4, 5, 6], 8m, 3, 30, "capped", 14m, 26m, "admin");
+        c.Kit.Db.CompanyPolicies.Add(policy);
+    }
+
+    [Theory]
+    [InlineData(14, 100)]
+    [InlineData(20, 200)]
+    public async Task A_day_given_back_is_worth_what_that_day_cost_not_the_average_of_the_leave(int holiday, int worth)
+    {
+        var (c, _) = await LockedAcrossARaiseAsync();
+        await SaveHolidaysAsync(c, holiday);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, await Start(c, 2026, 11)));
+
+        Assert.Equal(("refund", 1m, (decimal)worth), (a.Kind, a.Days, a.Amount));
+    }
+
+    [Theory]
+    [InlineData(14, 100)]
+    [InlineData(20, 200)]
+    public async Task A_day_taken_back_costs_the_salary_in_force_on_that_day(int holiday, int worth)
+    {
+        var (c, _) = await LockedAcrossARaiseAsync(holiday);
+        await SaveHolidaysAsync(c);
+
+        var a = Assert.Single(await AdjustmentsAsync(c, await Start(c, 2026, 11)));
+
+        Assert.Equal(("recovery", 1m, (decimal)worth), (a.Kind, a.Days, a.Amount));
+    }
+
+    /// <summary>WHY: the number of unpaid days is the same, but RM 100 too much was taken; counting days alone would never say so.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_holiday_moved_across_the_raise_offers_the_difference_once(bool keep)
+    {
+        var (c, _) = await LockedAcrossARaiseAsync(14);
+        await SaveHolidaysAsync(c, 19);
+        var november = await StartAfterAsync(c, 2026, 11);
+        var grossBefore = (await LineAsync(c, november)).Gross;
+
+        var a = Assert.Single(await AdjustmentsAsync(c, november));
+        Assert.Equal(("refund", 0m, 100m), (a.Kind, a.Days, a.Amount));
+        await Decide(c, november, a.Id, keep);
+
+        var line = await LineAsync(c, november);
+        Assert.Equal(grossBefore + (keep ? 100m : 0m), line.Gross);
+        if (keep) Assert.Contains(line.Items, i => i.Description == "Adjustment (refund for changed dates, October 2026)");
+        await LockAsync(c, november);
+        Assert.Empty(await AdjustmentsAsync(c, await StartAfterAsync(c, 2026, 12)));
+    }
+
+    /// <summary>WHY: one unpaid day fewer, yet the month costs RM 100 more: the money decides the direction, not the day count.</summary>
+    [Fact]
+    public async Task Fewer_but_dearer_days_are_a_recovery()
+    {
+        var (c, _) = await LockedAcrossARaiseAsync(19, 20);   // 4 x 100 + 200 = 600
+        await SaveHolidaysAsync(c, 13, 14, 15);               // 100 + 3 x 200 = 700
+
+        var a = Assert.Single(await AdjustmentsAsync(c, await Start(c, 2026, 11)));
+
+        Assert.Equal(("recovery", 0m, 100m), (a.Kind, a.Days, a.Amount));
+    }
+
+    [Fact]
+    public async Task What_is_left_after_a_kept_refund_is_the_money_still_owed_not_an_average()
+    {
+        var (c, leave) = await LockedAcrossARaiseAsync();     // 1000 was taken
+        await SaveHolidaysAsync(c, 20);
+        await AnswerAndLockAsync(c, 2026, 11, keep: true);    // 200 was given back
+        await CancelLeaveAsync(c, leave.Id);
+
+        var a = await OfferedAfterAsync(c, 2026, 12);
+
+        Assert.Equal(("refund", 6m, 800m), (a.Kind, a.Days, a.Amount));
+    }
+
+    [Fact]
+    public async Task A_holiday_moved_back_after_the_difference_was_paid_recovers_it()
+    {
+        var (c, _) = await LockedAcrossARaiseAsync(14);
+        await SaveHolidaysAsync(c, 19);
+        await AnswerAndLockAsync(c, 2026, 11, keep: true);
+        await SaveHolidaysAsync(c, 14);
+
+        var a = await OfferedAfterAsync(c, 2026, 12);
+
+        Assert.Equal(("recovery", 0m, 100m), (a.Kind, a.Days, a.Amount));
+    }
+
+    /// <summary>WHY: days are stored in whole cents, so moving a day at one salary leaves a cent of rounding, which is nobody's money.</summary>
+    [Fact]
+    public async Task Dates_moved_at_the_same_salary_offer_nothing()
+    {
+        var c = await CompanyAsync();
+        var leave = await UnpaidRangeAsync(c, Oct(5), Oct(9));   // four days at 115.38 and the last, with the rounding, at 115.40
+        await LockAsync(c, await Start(c, 2026, 10));
+        leave = await c.Kit.Db.LeaveRequests.SingleAsync(l => l.Id == leave.Id);
+        leave.Update("unpaid", Oct(2), Oct(8), null, null, 8m, null, "approved");
+        await c.Kit.Db.SaveChangesAsync();
+
+        Assert.Empty(await AdjustmentsAsync(c, await Start(c, 2026, 11)));
+    }
+
+    /// <summary>WHY: every offer has to be answered before the run can be submitted, so two cents of rounding must not become one.</summary>
+    [Fact]
+    public async Task Rounding_that_happens_to_match_a_change_in_days_is_not_offered()
+    {
+        var c = await CompanyAsync();
+        c.Kit.Db.SalaryProfiles.Add(E.SalaryProfile.Create(c.Alice.Id, new DateOnly(2026, 10, 16), 6000m, "monthly", null, null, null));
+        await SaveHolidaysAsync(c, 16);
+        await UnpaidRangeAsync(c, Oct(7), Oct(16));
+        await LockAsync(c, await Start(c, 2026, 10));   // seven days at 115.38
+        await SaveHolidaysAsync(c, 14, 15);             // two of them back, and one added at 230.77
+
+        Assert.Empty(await AdjustmentsAsync(c, await Start(c, 2026, 11)));
+    }
+
+    /// <summary>WHY: a held offer without days could not say what is left of it, so the rest would be lost. Such a month offers changes in days only.</summary>
+    [Fact]
+    public async Task Changed_dates_alone_offer_nothing_in_a_month_that_reached_the_basic()
+    {
+        var c = await CompanyWithARaiseAsync(19);
+        WorkMondayToSaturday(c);
+        await UnpaidRangeAsync(c, Oct(1), Oct(2));
+        await UnpaidRangeAsync(c, Oct(3), Oct(31));
+        await LockAsync(c, await Start(c, 2026, 10));   // 3900 of the 3941.94 basic
+        await SaveHolidaysAsync(c, 14);                 // 4000
+
+        Assert.Empty(await AdjustmentsAsync(c, await Start(c, 2026, 11)));
+    }
+
+    /// <summary>WHY: a refund given up for dates that then moved back is about nothing, so it must not shrink what is owed for another leave.</summary>
+    [Fact]
+    public async Task A_dismissed_change_of_dates_no_longer_counts_once_the_dates_move_back()
+    {
+        var c = await CompanyWithARaiseAsync(14);
+        WorkMondayToSaturday(c);
+        await UnpaidRangeAsync(c, Oct(3), Oct(31));
+        await LockAsync(c, await Start(c, 2026, 10));          // 3800 of the 3941.94 basic
+        await SaveHolidaysAsync(c, 19);
+        await AnswerAndLockAsync(c, 2026, 11, keep: false);   // 100 back, given up
+        await SaveHolidaysAsync(c, 14);
+        var other = await UnpaidRangeAsync(c, Oct(1), Oct(2));
+        await AnswerAndLockAsync(c, 2026, 12, keep: true);    // 200 more, held at 141.94
+        await CancelLeaveAsync(c, other.Id);
+
+        var a = await OfferedAfterAsync(c, 2027, 1);
+
+        Assert.Equal(("refund", 141.94m), (a.Kind, a.Amount));
+    }
+
     // ── deciding ─────────────────────────────────────────────────────────────────
 
     [Fact]

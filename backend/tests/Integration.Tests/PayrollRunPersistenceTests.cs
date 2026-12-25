@@ -2,6 +2,8 @@ using HRNexus.Domain.Entities;
 using HRNexus.Domain.Payroll;
 using HRNexus.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace HRNexus.Integration.Tests;
@@ -72,7 +74,7 @@ public class PayrollRunPersistenceTests(PostgresFixture fx)
         var (run, alice) = await SeedRunAsync(db);
         var source = Guid.NewGuid();
         var leave = Guid.NewGuid();
-        run.ReplaceProposals([new PayrollAdjustmentProposal(source, 2026, 9, alice.Id, leave, 1.5m, 173.07m)], run.Actors[0].StaffId, Now);
+        run.ReplaceProposals([new PayrollAdjustmentProposal(source, 2026, 9, alice.Id, leave, 1.5m, 173.07m, false)], run.Actors[0].StaffId, Now);
         run.DecideAdjustment(run.Adjustments[0].Id, true, run.Actors[0].StaffId, Now);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -87,6 +89,26 @@ public class PayrollRunPersistenceTests(PostgresFixture fx)
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""SELECT COUNT(*)::int AS "Value" FROM "PayrollAdjustments" """).SingleAsync());
     }
 
+    /// <summary>WHY: a refund already on file that came out of the migration as a recovery would be taken from the person's pay.</summary>
+    [Fact]
+    public async Task Refunds_recorded_before_the_direction_was_stored_stay_refunds_after_the_migration()
+    {
+        await using var db = await FreshAsync();
+        var (run, alice) = await SeedRunAsync(db);
+        run.ReplaceProposals(
+            [new PayrollAdjustmentProposal(Guid.NewGuid(), 2026, 9, alice.Id, Guid.NewGuid(), -1m, 100m, true), new PayrollAdjustmentProposal(Guid.NewGuid(), 2026, 8, alice.Id, Guid.NewGuid(), 2m, 200m, false)],
+            run.Actors[0].StaffId, Now);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261225054801_LeaveSkippedHolidays");   // the column is gone, as it was before
+        await migrator.MigrateAsync();
+
+        var loaded = await db.PayrollRuns.Include(r => r.Adjustments).AsNoTracking().SingleAsync(r => r.Id == run.Id);
+        Assert.Equal([(-1m, true), (2m, false)], loaded.Adjustments.OrderBy(a => a.Days).Select(a => (a.Days, a.IsRefund)));
+    }
+
     [Fact]
     public async Task Replacing_proposals_on_a_loaded_run_deletes_the_old_offers_adds_the_new_and_keeps_what_was_decided()
     {
@@ -95,14 +117,14 @@ public class PayrollRunPersistenceTests(PostgresFixture fx)
         var preparer = run.Actors[0].StaffId;
         var source = Guid.NewGuid();
         run.ReplaceProposals(
-            [new PayrollAdjustmentProposal(source, 2026, 9, alice.Id, Guid.NewGuid(), 1m, 100m), new PayrollAdjustmentProposal(source, 2026, 8, alice.Id, Guid.NewGuid(), -2m, 200m)],
+            [new PayrollAdjustmentProposal(source, 2026, 9, alice.Id, Guid.NewGuid(), 1m, 100m, false), new PayrollAdjustmentProposal(source, 2026, 8, alice.Id, Guid.NewGuid(), -2m, 200m, true)],
             preparer, Now);
         run.DecideAdjustment(run.Adjustments.Single(a => a.Days == 1m).Id, true, preparer, Now);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
         var loaded = await db.PayrollRuns.Include(r => r.Adjustments).SingleAsync(r => r.Id == run.Id);
-        loaded.ReplaceProposals([new PayrollAdjustmentProposal(source, 2026, 7, alice.Id, Guid.NewGuid(), 3m, 300m)], preparer, Now);
+        loaded.ReplaceProposals([new PayrollAdjustmentProposal(source, 2026, 7, alice.Id, Guid.NewGuid(), 3m, 300m, false)], preparer, Now);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
@@ -151,7 +173,7 @@ public class PayrollRunPersistenceTests(PostgresFixture fx)
         var advance = CashAdvance.Create(alice.Id, 900m, new DateOnly(2026, 10, 2), "Rent", "admin");
         db.CashAdvances.Add(advance);
         db.CashAdvanceRepayments.Add(CashAdvanceRepayment.Create(advance.Id, run.Id, 321.45m, Now));
-        run.ReplaceProposals([new PayrollAdjustmentProposal(Guid.NewGuid(), 2026, 9, alice.Id, Guid.NewGuid(), -1m, 98.76m)], run.Actors[0].StaffId, Now);
+        run.ReplaceProposals([new PayrollAdjustmentProposal(Guid.NewGuid(), 2026, 9, alice.Id, Guid.NewGuid(), -1m, 98.76m, true)], run.Actors[0].StaffId, Now);
         await db.SaveChangesAsync();
 
         async Task<string> Raw(string sql) => await db.Database.SqlQueryRaw<string>(sql).SingleAsync();

@@ -313,8 +313,12 @@
             <li>
               <span class="adj-text">
                 <strong>{{ a.name }}</strong> <span class="muted">{{ a.staffId }}</span>:
-                {{ a.kind === 'refund' ? 'refund' : 'recovery' }} of {{ a.days }}
-                {{ a.days === 1 ? 'day' : 'days' }} in
+                {{ a.kind === 'refund' ? 'refund' : 'recovery' }}
+                @if (a.days > 0) {
+                  of {{ a.days }} {{ a.days === 1 ? 'day' : 'days' }} in
+                } @else {
+                  for changed dates in
+                }
                 {{ monthLabel(a.sourceYear, a.sourceMonth) }},
                 <strong>{{ rm(a.amount) }}</strong>
               </span>

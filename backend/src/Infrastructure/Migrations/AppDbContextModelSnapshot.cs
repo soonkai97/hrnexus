@@ -518,6 +518,9 @@ namespace HRNexus.Infrastructure.Migrations
                     b.Property<string>("FullAmount")
                         .HasColumnType("text");
 
+                    b.Property<bool>("IsRefund")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("LeaveId")
                         .HasColumnType("uuid");
 

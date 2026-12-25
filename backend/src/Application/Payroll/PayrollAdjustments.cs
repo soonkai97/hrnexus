@@ -13,23 +13,38 @@ namespace HRNexus.Application.Payroll;
 /// deducted. A locked run is never touched; the difference is offered to the preparer in the next draft.
 ///
 /// For each person and each leave in a locked month, the days now unpaid are compared with the days that run deducted
-/// plus the differences kept since, and the latest one if it was dismissed, so a difference is offered once. A refund is
-/// valued with what the run really deducted per day; a recovery with what a day of that month costs now (the salary in force
-/// that day, and the divisor the run used, so a change of company policy alone never invents money).
+/// plus the differences kept since, and the latest one if it was dismissed, so a difference is offered once. The value is
+/// worked out date by date: a day given back is worth what the run really deducted for it, a day added costs the salary in
+/// force that day (with the divisor the run used, so a change of company policy alone never invents money). Changed dates
+/// can therefore be worth something when the number of days is the same (not in a month that reached the cap, below).
 ///
 /// A month never deducts more than its basic pay. Where a month reached that cap, days are no longer worth a day rate each:
 /// offers go one way only and are held, together, to the difference between what has been taken and what the month would
-/// take now. An offer held that way counts only the days its money pays for (<see cref="PayrollAdjustment.FullAmount"/>).
+/// take now. Once a correction was answered in such a month, its later offers are priced at the leave's average day, because
+/// the money of a held offer no longer says which days it paid for. An offer held that way counts only the days its money pays for (<see cref="PayrollAdjustment.FullAmount"/>).
 /// </summary>
 public static class PayrollAdjustments
 {
     /// <summary>Differences smaller than this are rounding of fractional days, not a change.</summary>
     private const decimal Tolerance = 0.0001m;
 
+    /// <summary>
+    /// Without a change in the number of days, less than this is the rounding of stored amounts to whole cents (a run puts the
+    /// drift of up to a month of days on one of them).
+    /// </summary>
+    private const decimal MoneyTolerance = 0.20m;
+
+    /// <summary>With a change in the number of days, less than this is still rounding and not worth a decision.</summary>
+    private const decimal SmallestOffer = 0.05m;
+
+    /// <param name="isRefund">Whether the person is owed the amount.</param>
+    /// <param name="days">The days that explain it, or 0 when only the dates changed.</param>
+    /// <param name="year">Year of the corrected month.</param>
+    /// <param name="month">Corrected month, 1 to 12.</param>
     public static string Describe(bool isRefund, decimal days, int year, int month)
     {
-        var d = Math.Abs(days);
-        return $"Adjustment ({(isRefund ? "refund" : "recovery")} of {d.ToString("0.####", CultureInfo.InvariantCulture)} {(d == 1m ? "day" : "days")}, " +
+        var what = days == 0m ? "for changed dates" : $"of {days.ToString("0.####", CultureInfo.InvariantCulture)} {(days == 1m ? "day" : "days")}";
+        return $"Adjustment ({(isRefund ? "refund" : "recovery")} {what}, " +
                $"{new DateTime(year, month, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)})";
     }
 
@@ -98,16 +113,31 @@ public static class PayrollAdjustments
                     // the leave now agrees with what was answered; otherwise the offer is measured from what was charged, so a dismissed
                     // refund never lets a day be charged twice.
                     var charged = p.Days + settled.Sum(a => a.ChargedDays);
-                    if (Math.Abs(n.Days - Answered(p.Days, settled)) < Tolerance) continue;
                     var diff = n.Days - charged;
-                    if (Math.Abs(diff) < Tolerance) continue;
-
-                    var unit = diff > 0m
-                        ? (n.Days > 0m ? n.Cost / n.Days : 0m)
-                        : (p.Days > 0m ? (capped ? p.Cost : p.Amount) / p.Days : RecoveredPerDay(settled));
-                    var amount = MoneyRounding.Round(Math.Abs(diff) * unit, RoundingRule.NearestCent);
+                    var answeredDays = Math.Abs(n.Days - Answered(p.Days, settled)) < Tolerance;
+                    decimal change;
+                    if (capped && settled.Count > 0)
+                    {
+                        if (answeredDays || Math.Abs(diff) < Tolerance) continue;
+                        change = diff * (diff > 0m
+                            ? (n.Days > 0m ? n.Cost / n.Days : 0m)
+                            : (p.Days > 0m ? p.Cost / p.Days : RecoveredPerDay(settled)));
+                    }
+                    else
+                    {
+                        change = capped
+                            ? n.Cost - p.Cost
+                            : ChangeByDate(leaveId, line.UnpaidDays, built) - settled.Sum(ChargedMoney);
+                        var dismissed = Latest(settled) is { Status: PayrollAdjustmentStatus.Dismissed } d ? Signed(d, d.Amount) : 0m;
+                        if (answeredDays && Math.Abs(change - dismissed) < MoneyTolerance) continue;
+                        var explained = Math.Abs(diff) >= Tolerance && diff > 0m == change > 0m;
+                        // A held offer keeps track of what is left of it in days, so a capped month offers no change of dates alone.
+                        if (capped && !explained) continue;
+                        if (Math.Abs(change) < (explained ? SmallestOffer : MoneyTolerance)) continue;
+                    }
+                    var amount = MoneyRounding.Round(Math.Abs(change), RoundingRule.NearestCent);
                     if (amount <= 0m) continue;
-                    offers.Add(new PayrollAdjustmentProposal(source.Id, source.Year, source.Month, line.EmployeeId, leaveId, diff, amount));
+                    offers.Add(new PayrollAdjustmentProposal(source.Id, source.Year, source.Month, line.EmployeeId, leaveId, diff, amount, change < 0m));
                 }
 
                 if (!capped) { due.AddRange(offers); continue; }
@@ -117,8 +147,13 @@ public static class PayrollAdjustments
                 // cancelled, so it adds to what can be refunded (never the reverse, which could pass the basic).
                 var standing = already.GroupBy(a => a.LeaveId)
                     .Where(g => Math.Abs(now.GetValueOrDefault(g.Key).Days - Answered(paid.GetValueOrDefault(g.Key).Days, [.. g])) < Tolerance)
-                    .Select(g => Latest([.. g])!)
-                    .Where(a => a.Status == PayrollAdjustmentStatus.Dismissed).ToList();
+                    .Select(g => (Answer: Latest([.. g])!, Kept: g.Sum(ChargedMoney)))
+                    .Where(x => x.Answer.Status == PayrollAdjustmentStatus.Dismissed && StillAsAnswered(x.Answer, x.Kept))
+                    .Select(x => x.Answer).ToList();
+
+                // The day count cannot say whether a dismissed change of dates still stands; its money can.
+                bool StillAsAnswered(PayrollAdjustment a, decimal kept) => a.DaysExplained != 0m
+                    || Math.Abs(ChangeByDate(a.LeaveId, line.UnpaidDays, built) - kept - Signed(a, a.Amount)) < MoneyTolerance;
                 var wouldTakeNow = Math.Min(MoneyRounding.Round(costNow, RoundingRule.NearestCent), basic);
                 due.AddRange(HeldToTheCap(offers,
                     refundRoom: taken - wouldTakeNow + standing.Where(a => !a.IsRefund).Sum(a => a.Amount)
@@ -129,6 +164,31 @@ public static class PayrollAdjustments
         }
         return due;
     }
+
+    /// <summary>
+    /// What one leave costs now, less what the run deducted for it. A date that is still unpaid keeps the amount the run
+    /// took for it, so only dates that changed are worth anything.
+    /// </summary>
+    private static decimal ChangeByDate(Guid leaveId, IReadOnlyList<PayrollRunUnpaidDay> deducted, BuiltInput built)
+    {
+        var paid = deducted.Where(d => (d.LeaveId ?? Guid.Empty) == leaveId).ToDictionary(d => d.Date, d => (d.Days, Amount: d.DeductionAmount));
+        var now = built.UnpaidDays.Where(d => d.LeaveId == leaveId).ToDictionary(d => d.Date, d => d.Days);
+        var change = 0m;
+        foreach (var date in paid.Keys.Union(now.Keys))
+        {
+            var was = paid.GetValueOrDefault(date);
+            var more = now.GetValueOrDefault(date) - was.Days;
+            if (more < 0m) change += was.Amount * more / was.Days;
+            else if (more > 0m) change += PayrollRunCalculator.RawCost(new UnpaidDayDraft(date, more, leaveId), built.Input);
+        }
+        return change;
+    }
+
+    /// <summary>What a kept correction changed the pay by: positive when it was taken, negative when it was given back.</summary>
+    private static decimal ChargedMoney(PayrollAdjustment a) =>
+        a.Status == PayrollAdjustmentStatus.Kept ? Signed(a, a.AppliedAmount ?? a.Amount) : 0m;
+
+    private static decimal Signed(PayrollAdjustment a, decimal amount) => a.IsRefund ? -amount : amount;
 
     /// <summary>
     /// The days of one leave someone has looked at and answered: what was charged, plus the latest difference if it was
@@ -149,7 +209,7 @@ public static class PayrollAdjustments
     {
         foreach (var offer in offers)
         {
-            var refund = offer.Days < 0m;
+            var refund = offer.IsRefund;
             var amount = Math.Min(offer.Amount, refund ? refundRoom : recoveryRoom);
             if (amount <= 0m) continue;
             if (refund) refundRoom -= amount; else recoveryRoom -= amount;
@@ -163,7 +223,7 @@ public static class PayrollAdjustments
     /// <summary>What a day was worth when an earlier recovery took it back (used to value a refund of a day that was only ever recovered).</summary>
     private static decimal RecoveredPerDay(IReadOnlyList<PayrollAdjustment> settled)
     {
-        var kept = settled.Where(a => a.Status == PayrollAdjustmentStatus.Kept && a.Days > 0m).ToList();
+        var kept = settled.Where(a => a.Status == PayrollAdjustmentStatus.Kept && a.Days > 0m && !a.IsRefund).ToList();
         var days = kept.Sum(a => a.ChargedDays);
         return days > 0m ? kept.Sum(a => a.AppliedAmount ?? a.Amount) / days : 0m;
     }

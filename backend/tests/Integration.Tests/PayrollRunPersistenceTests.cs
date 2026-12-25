@@ -117,7 +117,7 @@ public class PayrollRunPersistenceTests(PostgresFixture fx)
         var preparer = run.Actors[0].StaffId;
         var source = Guid.NewGuid();
         run.ReplaceProposals(
-            [new PayrollAdjustmentProposal(source, 2026, 9, alice.Id, Guid.NewGuid(), 1m, 100m, false), new PayrollAdjustmentProposal(source, 2026, 8, alice.Id, Guid.NewGuid(), -2m, 200m, true)],
+            [new PayrollAdjustmentProposal(source, 2026, 9, alice.Id, Guid.NewGuid(), 1m, 100m, false), new PayrollAdjustmentProposal(Guid.NewGuid(), 2026, 8, alice.Id, Guid.NewGuid(), -2m, 200m, true)],
             preparer, Now);
         run.DecideAdjustment(run.Adjustments.Single(a => a.Days == 1m).Id, true, preparer, Now);
         await db.SaveChangesAsync();

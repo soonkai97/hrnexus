@@ -103,6 +103,7 @@ public static class PayrollAdjustments
                 // Once an offer for the month has been held, its days and its money stay apart: keep measuring by the money.
                 var capped = basic > 0m && (fullWhenLocked || taken >= basic || costNow >= basic || already.Any(a => a.FullAmount != null));
                 var offers = new List<PayrollAdjustmentProposal>();
+                var givenUp = new List<PayrollAdjustmentProposal>();
 
                 foreach (var leaveId in now.Keys.Union(paid.Keys).Union(already.Select(a => a.LeaveId)))
                 {
@@ -116,6 +117,8 @@ public static class PayrollAdjustments
                     var diff = n.Days - charged;
                     var answeredDays = Math.Abs(n.Days - Answered(p.Days, settled)) < Tolerance;
                     decimal change;
+                    PayrollAdjustmentProposal Offer() => new(source.Id, source.Year, source.Month, line.EmployeeId, leaveId, diff,
+                        MoneyRounding.Round(Math.Abs(change), RoundingRule.NearestCent), change < 0m);
                     if (capped && settled.Count > 0)
                     {
                         if (answeredDays || Math.Abs(diff) < Tolerance) continue;
@@ -129,18 +132,28 @@ public static class PayrollAdjustments
                             ? n.Cost - p.Cost
                             : ChangeByDate(leaveId, line.UnpaidDays, built) - settled.Sum(ChargedMoney);
                         var dismissed = Latest(settled) is { Status: PayrollAdjustmentStatus.Dismissed } d ? Signed(d, d.Amount) : 0m;
-                        if (answeredDays && Math.Abs(change - dismissed) < MoneyTolerance) continue;
+                        if (answeredDays && Math.Abs(change - dismissed) < MoneyTolerance)
+                        {
+                            if (!capped && dismissed < 0m && change < 0m) givenUp.Add(Offer());
+                            continue;
+                        }
                         var explained = Math.Abs(diff) >= Tolerance && diff > 0m == change > 0m;
                         // A held offer keeps track of what is left of it in days, so a capped month offers no change of dates alone.
                         if (capped && !explained) continue;
                         if (Math.Abs(change) < (explained ? SmallestOffer : MoneyTolerance)) continue;
                     }
-                    var amount = MoneyRounding.Round(Math.Abs(change), RoundingRule.NearestCent);
-                    if (amount <= 0m) continue;
-                    offers.Add(new PayrollAdjustmentProposal(source.Id, source.Year, source.Month, line.EmployeeId, leaveId, diff, amount, change < 0m));
+                    var offer = Offer();
+                    if (offer.Amount > 0m) offers.Add(offer);
                 }
 
-                if (!capped) { due.AddRange(offers); continue; }
+                if (!capped)
+                {
+                    // A refund given up is money the month still has. A recovery on top of it could charge the same days twice (leave
+                    // cancelled, then recorded again), so the refund is offered again, to be answered together with the recovery.
+                    if (offers.Any(o => !o.IsRefund)) offers.AddRange(givenUp);
+                    due.AddRange(offers);
+                    continue;
+                }
 
                 // Money someone already answered by dismissing it, for a leave that still looks as it did then, is not up
                 // for offer again under another leave. A recovery given up that way also stays given up when other days are

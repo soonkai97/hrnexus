@@ -2,10 +2,11 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { LeaveComponent } from './leave.component';
-import { AuthService, LeaveService, StaffStore, ToastService, ConfirmService, LeaveRecord, CompanyPolicyService, DEFAULT_SCHEDULE, WorkSchedule } from 'shared-lib';
+import { AuthService, LeaveService, StaffStore, ToastService, ConfirmService, LeaveRecord, CompanyPolicyService, DEFAULT_SCHEDULE, WorkSchedule, PublicHolidayService } from 'shared-lib';
 
 /**
  * LeaveComponent — admin leave records management.
@@ -30,7 +31,7 @@ function makeRecord(overrides: Partial<LeaveRecord> = {}): LeaveRecord {
     leaveType: 'annual', startDate: '2026-06-01', endDate: '2026-06-05',
     startTime: '18:00', endTime: '02:00', hours: 8,
     notes: null, status: 'pending', createdAt: '2026-05-01T00:00:00Z',
-    rejectionReason: null,
+    rejectionReason: null, skippedHolidays: [],
     ...overrides,
   };
 }
@@ -99,6 +100,7 @@ describe('LeaveComponent', () => {
       imports: [LeaveComponent],
       providers: [
         provideHttpClient(),
+        provideHttpClientTesting(),
         provideRouter([]),
         { provide: AuthService,        useValue: { user: vi.fn().mockReturnValue({ id: 'me' }) } },
         { provide: LeaveService,       useValue: mockLeaveSvc },
@@ -115,6 +117,91 @@ describe('LeaveComponent', () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+
+  /** Puts Wednesday 3 June 2026 in the company's calendar. */
+  function addHoliday(): void {
+    TestBed.inject(PublicHolidayService).ensure('2026-06-01', '2026-06-05');
+    TestBed.inject(HttpTestingController).expectOne('/api/public-holidays?year=2026')
+      .flush({ year: 2026, saved: true, version: 1, holidays: [{ date: '2026-06-03', name: 'Founders Day' }] });
+  }
+
+  describe('public holidays', () => {
+    it('records leave across a holiday with the hours the server charges', () => {
+      addHoliday();
+      component.openAdd();
+      Object.assign(component.form, { employeeId: 'e1', startDate: '2026-06-01', endDate: '2026-06-05' });
+      component.startTimeDate = new Date(2026, 5, 1, 9, 0);
+      component.endTimeDate   = new Date(2026, 5, 5, 17, 0);
+
+      expect(component.calcHours).toBe(32);
+      expect(component.holidayNotes).toEqual(['Not charged: Founders Day (3 Jun 2026).']);
+      component.save();
+      expect(mockLeaveSvc.create).toHaveBeenCalledWith(expect.objectContaining({ hours: 32 }));
+    });
+
+    it('a status change keeps the recorded hours, even when the only day has since become a holiday', () => {
+      addHoliday();
+      component.startEdit(makeRecord({ startDate: '2026-06-03', endDate: '2026-06-03', startTime: '09:00', endTime: '17:00' }));
+      component.form.status = 'approved';
+
+      expect(component.calcHours).toBe(8);
+      expect(component.holidayNotes).toEqual([]);
+      component.save();
+      expect(component.formError()).toBe('');
+      expect(mockLeaveSvc.update).toHaveBeenCalledWith('r1', expect.objectContaining({ hours: 8, status: 'approved' }));
+    });
+
+    it('changing the dates, or to a type that counts days differently, counts the leave again', () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 4, 1) });   // the leave is still ahead
+      addHoliday();
+      const week = { startDate: '2026-06-01', endDate: '2026-06-05', startTime: '09:00', endTime: '17:00', hours: 40 };
+      component.startEdit(makeRecord(week));
+      expect(component.calcHours).toBe(40);
+
+      component.form.leaveType = 'sick';        // counts days the same way
+      expect(component.calcHours).toBe(40);
+      component.form.endDate = '2026-06-04';
+      expect(component.calcHours).toBe(24);
+
+      component.startEdit(makeRecord({ ...week, hours: 32 }));
+      component.form.leaveType = 'maternity';
+      expect(component.calcHours).toBe(40);
+      vi.useRealTimers();
+    });
+
+    it('leave that has ended keeps its hours whatever its new type', () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 6, 1) });
+      try {
+        component.startEdit(makeRecord({ leaveType: 'maternity', startDate: '2026-06-01', endDate: '2026-06-07', startTime: '09:00', endTime: '17:00', hours: 56 }));
+        component.form.leaveType = 'no-show';
+        expect(component.calcHours).toBe(56);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it('reads the calendar again each time the page opens, so a change made today is used today', () => {
+      component.ngOnInit();
+      const year = new Date().getFullYear();
+      for (const y of [year - 1, year, year + 1])
+        TestBed.inject(HttpTestingController).expectOne(`/api/public-holidays?year=${y}`);
+    });
+
+    it('opening the form asks for this year again when it failed to load', () => {
+      component.openAdd();
+      TestBed.inject(HttpTestingController).expectOne(`/api/public-holidays?year=${new Date().getFullYear()}`);
+    });
+
+    it('an old record with no stored hours is counted from its dates, as the server will', () => {
+      component.startEdit(makeRecord({ startDate: '2026-06-01', endDate: '2026-06-01', startTime: '09:00', endTime: '17:00', hours: 0 }));
+      expect(component.calcHours).toBe(8);
+    });
+
+    it('asks for the calendar of an old year being recorded', () => {
+      component.form.endDate = '';
+      component.onStartDateChange('2019-05-02');
+      TestBed.inject(HttpTestingController).expectOne('/api/public-holidays?year=2019');
+    });
+  });
 
   // ── ngOnInit() ───────────────────────────────────────────────────────────────
 

@@ -10,7 +10,7 @@ import {
   ViewModeService, ViewToggleComponent, initials,
   AuthService, LeaveService, StaffStore, ToastService, ConfirmService, toLocalDateString,
   TrimInputDirective, CanComponentDeactivate,
-  apiErrorMessage, nowRoundedToHalfHour, leaveHours, CompanyPolicyService, LeaveTypeService,
+  apiErrorMessage, nowRoundedToHalfHour, skippedHolidaysText, CompanyPolicyService, PublicHolidayService, LeavePreview, LeaveTypeService,
 } from 'shared-lib';
 import { Button } from 'primeng/button';
 import { Tag } from 'primeng/tag';
@@ -45,7 +45,9 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
   private readonly auth       = inject(AuthService);
   private readonly leaveSvc   = inject(LeaveService);
   private readonly policySvc  = inject(CompanyPolicyService);
+  private readonly holidaySvc = inject(PublicHolidayService);
   protected readonly typeSvc  = inject(LeaveTypeService);
+  protected readonly skippedText = skippedHolidaysText;
   private readonly views      = inject(ViewModeService);
   /** The leave summary as cards (default) or the table, remembered on this device. */
   readonly summaryView = this.views.mode('leave-summary');
@@ -526,30 +528,61 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
     return (parts[0] ?? '') + (initial ? ` ${initial}.` : '');
   }
 
-  /** Working-day hours (the company's working week) for the chosen dates/times, or null when invalid. Same rule as the server. */
-  private get previewHours(): number | null {
-    const { startDate, endDate } = this.form;
+  /** What the form's dates cost and why, by the server's rule (working week, public holidays); null until all are chosen. */
+  private get preview(): LeavePreview | null {
+    const { startDate, endDate, leaveType } = this.form;
     const st = this.startTimeDate;
     const et = this.endTimeDate;
     if (!startDate || !st || !endDate || !et) return null;
-    return leaveHours(startDate, endDate, this.toTimeStr(st), this.toTimeStr(et),
-      this.typeSvc.scheduleFor(this.form.leaveType, this.policySvc.schedule()));
+    const recorded = this.recordedHours(this.toTimeStr(st), this.toTimeStr(et));
+    if (recorded !== null) return { hours: recorded, error: '', notes: [] };
+    return this.holidaySvc.preview(startDate, endDate, this.toTimeStr(st), this.toTimeStr(et),
+      this.typeSvc.scheduleFor(leaveType, this.policySvc.schedule()), this.countsCalendarDays(leaveType));
   }
+
+  /**
+   * The hours already recorded, while the edit keeps them (as the server does): same dates and times, and a type that
+   * counts days the same way or leave that has ended. Without this, leave whose only day has since become a public
+   * holiday could no longer be approved here.
+   */
+  private recordedHours(startTime: string, endTime: string): number | null {
+    const r = this.editedRecord;
+    if (!r || !this.editing() || r.startDate !== this.form.startDate || r.endDate !== this.form.endDate
+        || r.startTime !== startTime || r.endTime !== endTime) return null;
+    // The API sends 0 for an old record with no stored hours, which the server counts now. (0 after skipping holidays is real.)
+    if (r.hours === 0 && r.skippedHolidays.length === 0) return null;
+    const ended = r.endDate < toLocalDateString(new Date());
+    return ended || this.countsCalendarDays(r.leaveType) === this.countsCalendarDays(this.form.leaveType) ? r.hours : null;
+  }
+
+  private countsCalendarDays(type: string): boolean { return this.typeSvc.find(type)?.countsCalendarDays ?? false; }
 
   /** Live preview of the leave hours. Returns 0 if any field is missing or the request is invalid. */
   get calcHours(): number {
-    return this.previewHours ?? 0;
+    return this.preview?.hours ?? 0;
+  }
+
+  /** What to know about public holidays in the chosen dates. */
+  get holidayNotes(): string[] {
+    return this.preview?.notes ?? [];
   }
 
   onStartDateChange(date: string): void {
     if (!this.form.endDate || this.form.endDate < date) {
       this.form.endDate = date;
     }
+    this.onDatesChange();
+  }
+
+  /** Dates can be in a year whose holidays are not loaded yet. */
+  onDatesChange(): void {
+    this.holidaySvc.ensure(this.form.startDate, this.form.endDate);
   }
 
   ngOnInit(): void {
     this.staffStore.loadStaff();
     this.load();
+    this.holidaySvc.load().subscribe();   // leave is not charged for them
     this.refreshPendingCount();
     this.loadOverdue();
     this.loadPatternWarnings();
@@ -801,6 +834,7 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
       endDate:   toLocalDateString(new Date()),
       startTime: null, endTime: null, hours: null,
       notes: null, status: 'approved' };
+    this.onDatesChange();
     this.startTimeDate = null;
     this.endTimeDate   = null;
     this.defaultTime   = nowRoundedToHalfHour();
@@ -810,7 +844,11 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
     this.showForm.set(true);
   }
 
+  /** The leave being edited, as it was when the form opened. */
+  private editedRecord: LeaveRecord | null = null;
+
   startEdit(r: LeaveRecord): void {
+    this.editedRecord = r;
     this.form = { employeeId: r.employeeId, leaveType: r.leaveType,
       startDate: r.startDate, endDate: r.endDate,
       startTime: r.startTime, endTime: r.endTime, hours: r.hours,
@@ -819,6 +857,7 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
     this.startTimeDate = this.parseTime(r.startTime);
     this.endTimeDate   = this.parseTime(r.endTime);
     this.editing.set(r.id);
+    this.onDatesChange();
     this.formError.set('');
     this.formBalance.set(null);
     this.leaveSvc.getBalance(r.employeeId).subscribe({
@@ -851,9 +890,9 @@ export class LeaveComponent implements OnInit, CanComponentDeactivate {
         || !this.startTimeDate || !this.endTimeDate) {
       this.formError.set('Please fill in all required fields.'); return;
     }
-    const h = this.previewHours;
-    if (h === null) { this.formError.set('Choose at least one working day and valid times.'); return; }
-    this.form.hours = h;
+    const { hours, error } = this.preview!;
+    if (hours === null) { this.formError.set(error); return; }
+    this.form.hours = hours;
 
     this.saving.set(true);
     const id   = this.editing();

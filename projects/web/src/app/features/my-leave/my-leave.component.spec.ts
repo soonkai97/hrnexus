@@ -2,10 +2,11 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { MyLeaveComponent } from './my-leave.component';
-import { LeaveService, ToastService, ConfirmService, LeaveRecord, CompanyPolicyService, DEFAULT_SCHEDULE, WorkSchedule } from 'shared-lib';
+import { LeaveService, ToastService, ConfirmService, LeaveRecord, CompanyPolicyService, DEFAULT_SCHEDULE, WorkSchedule, PublicHolidayService } from 'shared-lib';
 
 /**
  * MyLeaveComponent — staff leave management page.
@@ -47,6 +48,7 @@ function makeRecord(overrides: Partial<LeaveRecord> = {}): LeaveRecord {
     status:          'pending',
     createdAt:       '2026-05-01T00:00:00Z',
     rejectionReason: null,
+    skippedHolidays: [],
     ...overrides,
   };
 }
@@ -85,6 +87,7 @@ describe('MyLeaveComponent', () => {
       imports: [MyLeaveComponent],
       providers: [
         provideHttpClient(),
+        provideHttpClientTesting(),
         provideRouter([]),
         { provide: LeaveService,   useValue: mockLeaveSvc },
         { provide: ToastService,   useValue: mockToastSvc },
@@ -102,6 +105,61 @@ describe('MyLeaveComponent', () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+
+  /** Puts Wednesday 3 June 2026 in the company's calendar. */
+  function addHoliday(): void {
+    TestBed.inject(PublicHolidayService).ensure('2026-06-01', '2026-06-05');
+    TestBed.inject(HttpTestingController).expectOne('/api/public-holidays?year=2026')
+      .flush({ year: 2026, saved: true, version: 1, holidays: [{ date: '2026-06-03', name: 'Founders Day' }] });
+  }
+
+  describe('public holidays', () => {
+    function choose(start: string, end: string): void {
+      component.form.startDate = start;
+      component.form.endDate = end;
+      component.form.startTime = new Date(2026, 5, 1, 9, 0);
+      component.form.endTime = new Date(2026, 5, 1, 17, 0);
+    }
+
+    it('shows and sends the hours the person is really charged, and names the holiday', () => {
+      addHoliday();
+      choose('2026-06-01', '2026-06-05');
+
+      expect(component.calcHours).toBe(32);
+      expect(component.holidayNotes).toEqual(['Not charged: Founders Day (3 Jun 2026).']);
+      component.submit();
+      expect(mockLeaveSvc.apply).toHaveBeenCalledWith(expect.objectContaining({ hours: 32 }));
+
+      choose('2026-06-01', '2026-06-05');
+      component.form.leaveType = 'maternity';
+      expect(component.calcHours).toBe(40);   // consecutive days: the holiday counts
+    });
+
+    it('does not send leave for a holiday alone, and says why', () => {
+      addHoliday();
+      choose('2026-06-03', '2026-06-03');
+      component.submit();
+      expect(component.formError()).toContain('public holiday');
+      expect(mockLeaveSvc.apply).not.toHaveBeenCalled();
+    });
+
+    it('reads the calendar again each time the page opens, so a change made today is used today', () => {
+      component.ngOnInit();
+      const year = new Date().getFullYear();
+      for (const y of [year - 1, year, year + 1])
+        TestBed.inject(HttpTestingController).expectOne(`/api/public-holidays?year=${y}`);
+    });
+
+    it('asks for the calendar of the year that was picked', () => {
+      component.form.startDate = '2030-12-30';
+      component.form.endDate = '2031-01-02';
+      component.onStartDateChange('2030-12-30');
+      const http = TestBed.inject(HttpTestingController);
+      http.expectOne('/api/public-holidays?year=2030');
+      http.expectOne('/api/public-holidays?year=2031');
+    });
+  });
 
   // ── ngOnInit() ───────────────────────────────────────────────────────────────
 

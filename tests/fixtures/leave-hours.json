@@ -463,7 +463,7 @@
       "hours": 0
     }
   ],
-  "_comment_holidays": "Phase 7s-c. holidays are the company's calendar; skipped are the ones the leave was not charged for. Only working-day types are given a calendar. Asserted by the backend now; the frontend asserts them in 7s-c2.",
+  "_comment_holidays": "Phase 7s-c. holidays are the company's calendar; skipped are the ones the leave was not charged for. Only working-day types are given a calendar. Asserted by both stacks (skipped by the backend only).",
   "holidays": [
     {
       "name": "a holiday mid-week is not charged",

@@ -112,6 +112,12 @@
   font-weight: 400;
 }
 
+.holiday-note {
+  display: block;
+  margin-top: 0.35rem;
+  color: $text-muted;
+  font-size: 0.78rem;
+}
 .hours-preview {
   display: inline-flex;
   align-items: center;

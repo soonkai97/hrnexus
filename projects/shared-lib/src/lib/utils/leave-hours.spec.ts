@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DEFAULT_SCHEDULE, WorkSchedule, leaveHours, leaveHoursInYear } from './leave-hours';
+import {
+  DEFAULT_SCHEDULE,
+  WorkSchedule,
+  leaveHours,
+  leaveHoursInYear,
+  skippedHolidaysText,
+} from './leave-hours';
 
 /**
  * The same vectors drive the backend LeaveHoursCalculatorTests, so the live form preview
@@ -36,6 +42,8 @@ const fixtures = JSON.parse(readFileSync(resolve('tests/fixtures/leave-hours.jso
   hoursInYear: YearVector[];
   scheduled: ScheduledVector[];
   scheduledInYear: ScheduledYearVector[];
+  holidays: (ScheduledVector & { holidays: string[] })[];
+  holidaysInYear: (ScheduledYearVector & { holidays: string[] })[];
 };
 
 describe('leave-hours', () => {
@@ -113,6 +121,36 @@ describe('leave-hours', () => {
         leaveHours('2026-06-06', '2026-06-06', null, null, { days: [1, 2, 3, 4, 5, 6], hours: 8 }),
       ).toBe(8);
     });
+  });
+
+  describe('public holidays (shared vectors)', () => {
+    it('loads the shared vectors', () => {
+      expect(fixtures.holidays.length).toBeGreaterThan(0);
+      expect(fixtures.holidaysInYear.length).toBeGreaterThan(0);
+    });
+
+    for (const v of fixtures.holidays) {
+      it(v.name, () => {
+        const result = leaveHours(v.start, v.end, v.startTime, v.endTime, v.schedule, v.holidays);
+        if (v.error) expect(result).toBeNull();
+        else expect(result).toBe(v.hours);
+      });
+    }
+
+    for (const v of fixtures.holidaysInYear) {
+      it(v.name, () => {
+        expect(
+          leaveHoursInYear(v.start, v.end, v.startTime, v.endTime, v.year, v.schedule, v.holidays),
+        ).toBe(v.hours);
+      });
+    }
+  });
+
+  it('skippedHolidaysText names the dates a recorded leave was not charged for', () => {
+    expect(skippedHolidaysText([])).toBe('');
+    expect(skippedHolidaysText(['2026-12-30', '2027-01-01'])).toBe(
+      'Public holidays not charged: 30 Dec 2026, 1 Jan 2027',
+    );
   });
 
   describe('Date inputs', () => {

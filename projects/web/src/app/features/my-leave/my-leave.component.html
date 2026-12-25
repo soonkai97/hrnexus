@@ -123,7 +123,8 @@
             [minDate]="minEndDate"
             [defaultDate]="minEndDate"
             styleClass="w-full"
-            appendTo="body" />
+            appendTo="body"
+            (ngModelChange)="onDatesChange()" />
         </div>
         <div class="field">
           <label for="ml-end-time"><span class="req">*</span> End Time</label>
@@ -144,6 +145,9 @@
               <i class="pi pi-clock"></i>
               {{ calcHours }}h leave
             </div>
+            @for (note of holidayNotes; track note) {
+              <small class="holiday-note">{{ note }}</small>
+            }
           </div>
         }
 
@@ -331,6 +335,9 @@
                 {{ r.startDate }}@if (r.startTime) { {{ r.startTime | hm }}} – {{ r.endDate }}@if (r.endTime) { {{ r.endTime | hm }}}
                 <span class="leave-days">{{ r.hours }}h</span>
               </div>
+              @if (skippedText(r.skippedHolidays); as text) {
+                <div class="leave-notes">{{ text }}</div>
+              }
               @if (r.notes) {
                 <div class="leave-notes">{{ r.notes }}</div>
               }

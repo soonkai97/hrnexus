@@ -1128,7 +1128,7 @@ dotnet test                                         # run everything
 ### Auth hardening (login defense)
 Two complementary layers guard `/api/auth`:
 - **Per-account lockout** — `Staff.AccessFailedCount` / `LockoutEnd`; after `AppConstants.Lockout.MaxFailedAttempts` (5) consecutive failures the account locks for `Lockout.Duration` (15 min) and `LoginCommand` returns **429** (even for the correct password) until it expires; a success resets the counter. `AccessFailedCount`, `LockoutEnd`, `PasswordHash` and `RefreshToken` are concurrency tokens, so attempts sent at the same moment are each counted: the one that loses starts again from the stored row (at most 20 times, then 429). Keep all four when changing `StaffConfiguration`. Because every attempt writes the row, **a command that changes a `Staff` row runs in `StaffRowRetry.RunAsync`** (or `SerializableWork`), or a wrong password typed at that moment makes it fail (`StaffRowConflictTests`).
-- **Per-IP fixed-window rate limiter** — `[EnableRateLimiting("auth")]` on `AuthController`; overflow returns **429**. This is only a coarse anti-flood ceiling, NOT the brute-force control. Default **100/60s** per client IP, tunable via `RateLimit:AuthPermitLimit` / `RateLimit:AuthWindowSeconds` (env: `RateLimit__AuthPermitLimit`). It must clear a shift-change burst because a whole venue shares one wifi/NAT public IP. `Program.cs` adds `UseForwardedHeaders` (X-Forwarded-For) so behind nginx the limiter partitions by the REAL client IP, not the proxy's — without it the limit degenerates into one global bucket. Any single-source client that authenticates in bulk (e.g. the E2E suite) must reuse a token rather than logging in per request.
+- **Per-IP fixed-window rate limiter** — `[EnableRateLimiting("auth")]` on `AuthController` (not `GET me` and `me/permissions`, which every page reads); overflow returns **429**. This is only a coarse anti-flood ceiling, NOT the brute-force control. Default **100/60s** per client IP, tunable via `RateLimit:AuthPermitLimit` / `RateLimit:AuthWindowSeconds` (env: `RateLimit__AuthPermitLimit`). It must clear a shift-change burst because a whole venue shares one wifi/NAT public IP. `Program.cs` adds `UseForwardedHeaders` (X-Forwarded-For) so behind nginx the limiter partitions by the REAL client IP, not the proxy's — without it the limit degenerates into one global bucket. Any single-source client that authenticates in bulk (e.g. the E2E suite) must reuse a token rather than logging in per request.
 
 ### Boilerplate
 ```csharp
@@ -1284,7 +1284,7 @@ dotnet test
 | shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
 | web components | 24 | 685 | ✅ |
 | backend Application.Tests | — | 1185 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 137 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 138 | ✅ |
 | backend Infrastructure.Tests | — | 27 | ✅ |
 | E2E (Playwright) | 20 | 89 | ✅ |
 
@@ -1400,7 +1400,7 @@ npx ng test web        --no-watch   # 685 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1349 tests (1185 Application + 137 Integration + 27 Infrastructure)
+dotnet test                          # 1350 tests (1185 Application + 138 Integration + 27 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

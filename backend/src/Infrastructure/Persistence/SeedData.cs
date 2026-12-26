@@ -71,11 +71,15 @@ public static class SeedData
             db.RolePermissions.Add(RolePermission.Create(bootstrap.Id, key));
 
         if (newAdminPassword is not null)
-            db.Staff.Add(Staff.Create(
+        {
+            var admin = Staff.Create(
                 "HRADMIN", "HR", "Admin", "admin@hrnexus.com",
                 hasher.Hash(newAdminPassword),
                 new List<Guid> { bootstrap.Id },
-                null, null, null, null));
+                null, null, null, null);
+            admin.SetHidden(true);   // the set-up account is not one of the staff
+            db.Staff.Add(admin);
+        }
 
         // Statutory rate rows (PRD 6.2), unverified. Insert-if-missing, never HasData: a row's Verified flag is
         // flipped at runtime and must not drift from the model snapshot, and a verified row is never overwritten.

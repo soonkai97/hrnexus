@@ -38,7 +38,7 @@ public class StaffDeleteProtectionTests
         var owner = await AddAsync(db, "OWNER1", await RoleManagerRoleAsync(db));
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
-            new DeleteStaffCommandHandler(db).Handle(new DeleteStaffCommand(owner.Id), CancellationToken.None));
+            new DeleteStaffCommandHandler(db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeleteStaffCommand(owner.Id), CancellationToken.None));
 
         Assert.Contains("last active user", ex.Message);
         Assert.True(await db.Staff.AnyAsync(s => s.Id == owner.Id), "the account must still exist");
@@ -52,7 +52,7 @@ public class StaffDeleteProtectionTests
         var first = await AddAsync(db, "OWNER1", roleId);
         await AddAsync(db, "OWNER2", roleId);
 
-        await new DeleteStaffCommandHandler(db).Handle(new DeleteStaffCommand(first.Id), CancellationToken.None);
+        await new DeleteStaffCommandHandler(db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeleteStaffCommand(first.Id), CancellationToken.None);
 
         Assert.False(await db.Staff.AnyAsync(s => s.Id == first.Id && !s.IsDeleted));
     }
@@ -68,7 +68,7 @@ public class StaffDeleteProtectionTests
         await db.SaveChangesAsync();
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            new DeleteStaffCommandHandler(db).Handle(new DeleteStaffCommand(active.Id), CancellationToken.None));
+            new DeleteStaffCommandHandler(db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeleteStaffCommand(active.Id), CancellationToken.None));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class StaffDeleteProtectionTests
         await AddAsync(db, "OWNER1", await RoleManagerRoleAsync(db));
         var clerk = await AddAsync(db, "CLERK1", await RoleSeed.EnsureRoleAsync(db, "CLERK"));
 
-        await new DeleteStaffCommandHandler(db).Handle(new DeleteStaffCommand(clerk.Id), CancellationToken.None);
+        await new DeleteStaffCommandHandler(db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeleteStaffCommand(clerk.Id), CancellationToken.None);
 
         Assert.False(await db.Staff.AnyAsync(s => s.Id == clerk.Id && !s.IsDeleted));
     }
@@ -93,7 +93,7 @@ public class StaffDeleteProtectionTests
         var seeded = await AddAsync(db, "HRADMIN", roleId);
         await AddAsync(db, "OWNER2", roleId);
 
-        await new DeleteStaffCommandHandler(db).Handle(new DeleteStaffCommand(seeded.Id), CancellationToken.None);
+        await new DeleteStaffCommandHandler(db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeleteStaffCommand(seeded.Id), CancellationToken.None);
 
         Assert.False(await db.Staff.AnyAsync(s => s.Id == seeded.Id && !s.IsDeleted));
     }
@@ -105,6 +105,6 @@ public class StaffDeleteProtectionTests
         var owner = await AddAsync(db, "OWNER1", await RoleManagerRoleAsync(db));
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            new DeactivateStaffCommandHandler(db).Handle(new DeactivateStaffCommand(owner.Id), CancellationToken.None));
+            new DeactivateStaffCommandHandler(db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeactivateStaffCommand(owner.Id), CancellationToken.None));
     }
 }

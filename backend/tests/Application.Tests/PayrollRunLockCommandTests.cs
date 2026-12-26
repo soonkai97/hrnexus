@@ -513,7 +513,7 @@ public class PayrollRunLockCommandTests
         var (c, _) = await ApprovedAsync();
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new DeleteStaffCommandHandler(c.Kit.Db).Handle(new DeleteStaffCommand(c.Alice.Id), CancellationToken.None));
+            new DeleteStaffCommandHandler(c.Kit.Db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeleteStaffCommand(c.Alice.Id), CancellationToken.None));
 
         Assert.Contains("Deactivate", ex.Message);
         Assert.True(await c.Kit.Db.Staff.AnyAsync(s => s.Id == c.Alice.Id));
@@ -525,7 +525,7 @@ public class PayrollRunLockCommandTests
         var k = new PayrollRunKit();
         var nobody = await k.PersonAsync("NOBODY", salary: false);
 
-        await new DeleteStaffCommandHandler(k.Db).Handle(new DeleteStaffCommand(nobody.Id), CancellationToken.None);
+        await new DeleteStaffCommandHandler(k.Db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeleteStaffCommand(nobody.Id), CancellationToken.None);
 
         Assert.False(await k.Db.Staff.AnyAsync(s => s.Id == nobody.Id));
     }

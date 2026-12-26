@@ -212,6 +212,8 @@ export class StaffDetailComponent implements OnInit, CanComponentDeactivate {
   /** The staff member's id as the API knows it (the route id), for the child components. */
   get staffGuid(): string { return this.staffId; }
   get canManageStaff(): boolean { return this.perms.has('staff.manage'); }
+  /** Giving one person extra permissions needs the same key as editing roles (the server enforces it). */
+  get canManageRoles(): boolean { return this.perms.has('roles.manage'); }
 
   get canViewPay():   boolean { return this.perms.has('payroll.view'); }
   get canManagePay(): boolean { return this.canViewPay && this.perms.has('payroll.manage'); }
@@ -376,7 +378,7 @@ export class StaffDetailComponent implements OnInit, CanComponentDeactivate {
         this.permEditMode.set(false);            // back to view mode
         this.permSaving.set(false);
       },
-      error: () => { this.toast.error('Failed to save permissions.'); this.permSaving.set(false); },
+      error: (e: unknown) => { this.toast.error(apiErrorMessage(e) ?? 'Failed to save permissions.'); this.permSaving.set(false); },
     });
   }
 }

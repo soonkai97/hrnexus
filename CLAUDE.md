@@ -1180,6 +1180,13 @@ permissions. What replaces the names:
 - **`HRADMIN`** is created **only in an empty database**, counting deleted accounts, with the password in `FIRST_ADMIN_PASSWORD`
   (`FirstAdmin:Password`, at least 12 characters). There is **no default**: without it the first start stops before writing anything
   and says what to set. Later starts ignore it. Never put a built-in password back; the repository is public.
+- **Nobody gives or takes away access they do not hold, and nobody changes their own** (`IAccessCeiling`, `AccessEscalationTests`). Every command
+  that changes someone's access or account asks it: per-person permissions (`roles.manage`), role permissions (never a role you have), roles on a new
+  or existing person, one by one or in bulk; and, only for an account with no more access than yours, password reset, staff ID change, activate, deactivate
+  and delete. It reads the database, not the cache, and refuses with 403; the command then drops the person's cached permissions, and the audit row is
+  saved with the change. A new command that touches access must ask it and add an attack to that test.
+  **Known gaps:** whoever sets a password knows it until people can change their own (there is no such page yet), and someone with `staff.manage` and
+  `payroll.signoff` can make a second account they control somebody's manager.
 - The access token carries no role claim and the frontend has no role tier: use `permissionGuard` and the
   permission service.
 
@@ -1283,9 +1290,9 @@ dotnet test
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
 | shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
-| web components | 24 | 685 | ✅ |
+| web components | 24 | 687 | ✅ |
 | backend Application.Tests | — | 1185 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 138 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 158 | ✅ |
 | backend Infrastructure.Tests | — | 27 | ✅ |
 | E2E (Playwright) | 21 | 93 | ✅ |
 
@@ -1397,11 +1404,11 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 ```powershell
 # Frontend (from repo root)
 npx ng test shared-lib --no-watch   # 415 tests
-npx ng test web        --no-watch   # 685 tests
+npx ng test web        --no-watch   # 687 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1350 tests (1185 Application + 138 Integration + 27 Infrastructure)
+dotnet test                          # 1370 tests (1185 Application + 158 Integration + 27 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

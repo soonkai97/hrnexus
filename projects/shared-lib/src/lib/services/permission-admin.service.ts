@@ -45,7 +45,7 @@ export const PERMISSION_LABELS: Readonly<Record<string, string>> = {
 export const PERMISSION_DESCRIPTIONS: Readonly<Record<string, string>> = {
   'cashadvance.manage': 'Record and settle staff cash advances.',
   'staff.view': 'See the staff list and open staff profiles (read-only).',
-  'staff.manage': 'Add, edit, deactivate staff and reset their passwords.',
+  'staff.manage': 'Add, edit, deactivate staff and reset their passwords. Only roles and accounts with no more access than their own.',
   'leave.approve': 'Approve or reject leave requests, and record leave for staff.',
   'leave.manage': "Set each staff member's yearly leave entitlement (annual / sick hours).",
   'policy.manage': 'Set the working week, hours per day, leave limits and the carry-over rule for the whole company.',
@@ -58,7 +58,7 @@ export const PERMISSION_DESCRIPTIONS: Readonly<Record<string, string>> = {
   'payroll.reopen': 'Reopen a locked payroll run so it can be corrected, until payslips, a bank file or a statutory listing have been produced.',
   'payroll.rates.verify': 'Confirm a statutory rate row against the official table, and switch the optional HRD Corp levy on or off. Kept separate from preparing payroll.',
   'payroll.export': 'Download a locked payroll run as files: the summary, the bank payment file and the EPF, SOCSO, EIS and PCB listings. They hold bank account and IC numbers. Taking a bank or statutory file closes the month, so it can no longer be reopened.',
-  'roles.manage': 'Create, rename and delete roles, and assign these permissions.',
+  'roles.manage': 'Create, rename and delete roles, and give these permissions to a role or to one person. Only permissions they hold themselves, and never to themselves.',
 };
 
 /** Falls back to the raw key so an unlisted permission is never shown blank. */

@@ -1,4 +1,6 @@
+using HRNexus.Infrastructure.Services;
 using HRNexus.Application.Staff.Commands;
+using HRNexus.Application.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using E = HRNexus.Domain.Entities;
@@ -36,7 +38,7 @@ public class StaffDeleteCascadeTests(PostgresFixture fx)
 
         await using (var db = fx.NewDb())
         {
-            var handler = new DeleteStaffCommandHandler(db);
+            var handler = new DeleteStaffCommandHandler(db, new NoCeiling(), new AuditService(db, new NoUser()), new NoResolver());
             await handler.Handle(new DeleteStaffCommand(empId), CancellationToken.None);
         }
 

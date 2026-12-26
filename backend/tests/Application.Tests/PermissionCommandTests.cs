@@ -39,7 +39,7 @@ public class PermissionCommandTests
         await db.SaveChangesAsync();
         var spy = new SpyResolver();
 
-        await new SetRolePermissionsHandler(db, spy).Handle(
+        await new SetRolePermissionsHandler(db, spy, new NoCeiling(), new RecordingAudit()).Handle(
             new SetRolePermissionsCommand("access owner",
                 [AppConstants.Permissions.RolesManage, AppConstants.Permissions.StaffView]),
             CancellationToken.None);
@@ -60,7 +60,7 @@ public class PermissionCommandTests
         await db.SaveChangesAsync();
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            new SetRolePermissionsHandler(db, new SpyResolver()).Handle(
+            new SetRolePermissionsHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
                 new SetRolePermissionsCommand("ACCESS OWNER", ["bogus.key"]), CancellationToken.None));
     }
 
@@ -76,7 +76,7 @@ public class PermissionCommandTests
         await db.SaveChangesAsync();
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
-            new SetRolePermissionsHandler(db, new SpyResolver()).Handle(
+            new SetRolePermissionsHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
                 new SetRolePermissionsCommand("ADMINISTRATOR", [AppConstants.Permissions.StaffView]),
                 CancellationToken.None));
 
@@ -90,7 +90,7 @@ public class PermissionCommandTests
     {
         await using var db = CreateDb();
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            new SetRolePermissionsHandler(db, new SpyResolver()).Handle(
+            new SetRolePermissionsHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
                 new SetRolePermissionsCommand("GHOST", [AppConstants.Permissions.RolesManage]),
                 CancellationToken.None));
     }
@@ -106,7 +106,7 @@ public class PermissionCommandTests
         await db.SaveChangesAsync();
         var spy = new SpyResolver();
 
-        await new SetStaffOverridesHandler(db, spy).Handle(
+        await new SetStaffOverridesHandler(db, spy, new NoCeiling(), new RecordingAudit()).Handle(
             new SetStaffOverridesCommand(staff.Id,
             [
                 new StaffOverrideDto(AppConstants.Permissions.RolesManage, true),
@@ -130,7 +130,7 @@ public class PermissionCommandTests
         await db.SaveChangesAsync();
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            new SetStaffOverridesHandler(db, new SpyResolver()).Handle(
+            new SetStaffOverridesHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
                 new SetStaffOverridesCommand(staff.Id, [new StaffOverrideDto("bogus.key", true)]),
                 CancellationToken.None));
     }
@@ -148,7 +148,7 @@ public class PermissionCommandTests
         await db.SaveChangesAsync();
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
-            new SetRolePermissionsHandler(db, new SpyResolver()).Handle(
+            new SetRolePermissionsHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
                 new SetRolePermissionsCommand("ACCESS OWNER", [AppConstants.Permissions.StaffView]),
                 CancellationToken.None));
         Assert.Contains("role-management access", ex.Message);
@@ -168,7 +168,7 @@ public class PermissionCommandTests
         db.Staff.Add(E.Staff.Create("S002", "Su", "Boss", "su@test.com", "hash", new List<Guid> { roles["SECOND OWNER"] }));
         await db.SaveChangesAsync();
 
-        await new SetRolePermissionsHandler(db, new SpyResolver()).Handle(
+        await new SetRolePermissionsHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
             new SetRolePermissionsCommand("ACCESS OWNER", [AppConstants.Permissions.StaffView]),
             CancellationToken.None);
 
@@ -189,7 +189,7 @@ public class PermissionCommandTests
             E.StaffPermissionOverride.Create(emp.Id, AppConstants.Permissions.RolesManage, true));
         await db.SaveChangesAsync();
 
-        await new SetRolePermissionsHandler(db, new SpyResolver()).Handle(
+        await new SetRolePermissionsHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
             new SetRolePermissionsCommand("ACCESS OWNER", [AppConstants.Permissions.StaffView]),
             CancellationToken.None);
 
@@ -208,7 +208,7 @@ public class PermissionCommandTests
         await db.SaveChangesAsync();
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
-            new SetStaffOverridesHandler(db, new SpyResolver()).Handle(
+            new SetStaffOverridesHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
                 new SetStaffOverridesCommand(al.Id,
                     [new StaffOverrideDto(AppConstants.Permissions.RolesManage, false)]),
                 CancellationToken.None));
@@ -230,7 +230,7 @@ public class PermissionCommandTests
         db.Staff.Add(bo);
         await db.SaveChangesAsync();
 
-        await new SetStaffOverridesHandler(db, new SpyResolver()).Handle(
+        await new SetStaffOverridesHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
             new SetStaffOverridesCommand(al.Id,
                 [new StaffOverrideDto(AppConstants.Permissions.RolesManage, false)]),
             CancellationToken.None);
@@ -248,7 +248,7 @@ public class PermissionCommandTests
         db.Staff.Add(emp);
         await db.SaveChangesAsync();
 
-        await new SetStaffOverridesHandler(db, new SpyResolver()).Handle(
+        await new SetStaffOverridesHandler(db, new SpyResolver(), new NoCeiling(), new RecordingAudit()).Handle(
             new SetStaffOverridesCommand(emp.Id,
                 [new StaffOverrideDto(AppConstants.Permissions.RolesManage, false)]),
             CancellationToken.None);

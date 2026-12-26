@@ -43,7 +43,7 @@ public class StaffMiscCommandTests
     public async Task AdminResetPassword_ThrowsKeyNotFound_WhenEmployeeDoesNotExist()
     {
         await using var db = CreateDb();
-        var handler = new AdminResetPasswordCommandHandler(db, new StubHasher());
+        var handler = new AdminResetPasswordCommandHandler(db, new StubHasher(), new NoCeiling(), new RecordingAudit());
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             handler.Handle(new AdminResetPasswordCommand(Guid.NewGuid(), "Newpass1"),
@@ -60,7 +60,7 @@ public class StaffMiscCommandTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var handler = new AdminResetPasswordCommandHandler(db, new StubHasher());
+        var handler = new AdminResetPasswordCommandHandler(db, new StubHasher(), new NoCeiling(), new RecordingAudit());
         await handler.Handle(new AdminResetPasswordCommand(staff.Id, "Newpassword1"),
             CancellationToken.None);
 

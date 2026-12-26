@@ -1,7 +1,7 @@
 import { Component, OnInit, signal, computed, inject, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { StaffStore, ConfirmService, ToastService, TrimInputDirective, CanComponentDeactivate,
-         PermissionAdminService, groupedPermissions, permissionLabel, permissionDescription, ViewModeService, ViewToggleComponent } from 'shared-lib';
+         PermissionAdminService, groupedPermissions, permissionLabel, permissionDescription, ViewModeService, ViewToggleComponent, apiErrorMessage } from 'shared-lib';
 import { Button } from 'primeng/button';
 import { InputText } from 'primeng/inputtext';
 import { TableModule } from 'primeng/table';
@@ -208,9 +208,9 @@ export class RolesComponent implements OnInit, CanComponentDeactivate {
         this.toast.success('Permissions updated.');
         this.closePermissions();
       },
-      error: () => {
+      error: (e: unknown) => {
         this.permSaving.set(false);
-        this.toast.error('Failed to save permissions.');
+        this.toast.error(apiErrorMessage(e) ?? 'Failed to save permissions.');
       },
     });
   }

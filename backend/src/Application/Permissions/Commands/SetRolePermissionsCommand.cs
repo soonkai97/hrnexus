@@ -9,7 +9,7 @@ namespace HRNexus.Application.Permissions.Commands;
 /// <summary>Replace a role's default permission set (replace-all semantics).</summary>
 public record SetRolePermissionsCommand(string RoleName, List<string> PermissionKeys) : IRequest;
 
-public class SetRolePermissionsHandler(IAppDbContext db, IPermissionResolver resolver)
+public class SetRolePermissionsHandler(IAppDbContext db, IPermissionResolver resolver, IAccessCeiling ceiling, IAuditService audit)
     : IRequestHandler<SetRolePermissionsCommand>
 {
     public async Task Handle(SetRolePermissionsCommand req, CancellationToken ct)
@@ -33,6 +33,12 @@ public class SetRolePermissionsHandler(IAppDbContext db, IPermissionResolver res
 
         var existing = await db.RolePermissions.Where(rp => rp.RoleId == roleId).ToListAsync(ct);
 
+        var had     = existing.Select(rp => rp.PermissionKey).ToList();
+        var added   = keys.Except(had).ToList();
+        var removed = had.Except(keys).ToList();
+        if (added.Count + removed.Count > 0) await ceiling.EnsureNotOwnRoleAsync(roleId, ct);
+        await ceiling.EnsureMayChangeAsync([.. added, .. removed], ct);
+
         // Lockout guard: if this edit strips roles.manage from a role that currently grants it, ensure at
         // least one active user would still have role-management access afterwards (else nobody could log in).
         var roleHadAdmin = existing.Any(rp => rp.PermissionKey == AppConstants.Permissions.RolesManage);
@@ -53,6 +59,9 @@ public class SetRolePermissionsHandler(IAppDbContext db, IPermissionResolver res
         foreach (var key in keys)
             db.RolePermissions.Add(RolePermission.Create(roleId, key));
 
+        // Saved together with the change itself, so neither exists without the other.
+        if (added.Count + removed.Count > 0)
+            await audit.LogAsync("Role", roleId.ToString(), "PermissionsChanged", null, "Admin", $"{name}: {AccessChange.Describe(added, removed)}", ct);
         await db.SaveChangesAsync(ct);
         // A role change can affect many users — invalidate the whole permission cache.
         resolver.InvalidateAll();

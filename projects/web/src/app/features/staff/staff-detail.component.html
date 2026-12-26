@@ -30,7 +30,7 @@
     <p-tabs [value]="activeTab()" (valueChange)="activeTab.set($any($event))" styleClass="detail-tabs">
       <p-tablist>
         <p-tab value="profile">Profile</p-tab>
-        <p-tab value="permissions">Permissions</p-tab>
+        @if (canManageRoles) { <p-tab value="permissions">Permissions</p-tab> }
         @if (canViewPay) { <p-tab value="pay">Pay</p-tab> }
       </p-tablist>
     </p-tabs>

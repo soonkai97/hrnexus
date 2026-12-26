@@ -391,6 +391,22 @@ describe('StaffDetailComponent', () => {
       expect(component.permSaving()).toBe(false);
     });
 
+    it('shows the reason when the server refuses, so the person knows who to ask', () => {
+      const reason = 'You can only give or take away permissions that you hold yourself.';
+      mockPermSvc.setUserOverrides.mockReturnValue(throwError(() => ({ error: { error: reason } })));
+      component.permKeys.set(['staff.view']);
+      component.permChoices.set({ 'staff.view': 'grant' });
+      component.savePermissions();
+      expect(mockToast.error).toHaveBeenCalledWith(reason);
+    });
+
+    it('offers the Permissions tab only to someone who may manage roles', () => {
+      mockPerm.has.mockImplementation((k: string) => k === 'staff.manage');
+      expect(component.canManageRoles).toBe(false);
+      mockPerm.has.mockImplementation((k: string) => k === 'roles.manage');
+      expect(component.canManageRoles).toBe(true);
+    });
+
     it('coerces a null selection (deselect) back to inherit', () => {
       component.permChoices.set({ 'staff.view': 'grant' });
       component.setPermChoice('staff.view', null);

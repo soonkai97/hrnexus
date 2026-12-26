@@ -26,7 +26,7 @@ public class StatutoryRatePersistenceTests(PostgresFixture fx)
         return db;
     }
 
-    private static Task SeedAsync(AppDbContext db) => SeedData.SeedDemoUsersAsync(db, new PasswordHasher());
+    private static Task SeedAsync(AppDbContext db) => SeedData.SeedDemoUsersAsync(db, new PasswordHasher(), PostgresFixture.AdminPassword);
 
     [Fact]
     public async Task A_fresh_install_seeds_the_twelve_unverified_rows_and_seeding_twice_adds_none()

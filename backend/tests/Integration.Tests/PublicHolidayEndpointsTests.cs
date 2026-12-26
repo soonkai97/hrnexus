@@ -64,7 +64,7 @@ public class PublicHolidayEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     public async Task EveryoneSignedInReads_OnlyPolicyManageSaves()
     {
         var anonymous = _factory.CreateClient();
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.11.1");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.11.1");
         var employee = await LoginAsync(await HireEmployeeAsync(admin), "Test@1234", "10.0.11.2");
 
         var save = await admin.PutAsJsonAsync("/api/public-holidays/2071",
@@ -84,7 +84,7 @@ public class PublicHolidayEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task AStaleOrBadSaveChangesNothing()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.11.3");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.11.3");
         Assert.Equal(HttpStatusCode.OK,
             (await admin.PutAsJsonAsync("/api/public-holidays/2072", Body(0, ("2072-05-01", "Workers' Day")))).StatusCode);
         // Saving again with the version just issued renames, removes and adds rows in one go.
@@ -112,7 +112,7 @@ public class PublicHolidayEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task LeaveOutOfStep_IsListedAndAppliedOnce_OnlyByLeaveManage()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.11.6");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.11.6");
         var staffId = await HireEmployeeAsync(admin);
         var employee = await LoginAsync(staffId, "Test@1234", "10.0.11.7");
         Guid leaveId;
@@ -196,8 +196,8 @@ public class PublicHolidayEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task TwoSavesFromTheSameVersion_OnlyOneWins()
     {
-        var first = await LoginAsync("HRADMIN", "Admin@1234", "10.0.11.4");
-        var second = await LoginAsync("HRADMIN", "Admin@1234", "10.0.11.5");
+        var first = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.11.4");
+        var second = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.11.5");
 
         // Once for a year nobody has saved (both insert) and once for a saved year (both update).
         foreach (var version in new[] { 0, 1 })

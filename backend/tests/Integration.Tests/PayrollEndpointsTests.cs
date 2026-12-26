@@ -23,7 +23,7 @@ public class PayrollEndpointsTests(PostgresFixture fx) : IAsyncLifetime
         var client = _factory.CreateClient();   // Mvc.Testing client auto-persists Set-Cookie
         var login = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
         {
-            Content = JsonContent.Create(new { staffId = "HRADMIN", password = "Admin@1234", portal = (string?)null }),
+            Content = JsonContent.Create(new { staffId = "HRADMIN", password = PostgresFixture.AdminPassword, portal = (string?)null }),
         };
         login.Headers.Add("X-Test-Ip", ip);
         var resp = await client.SendAsync(login);

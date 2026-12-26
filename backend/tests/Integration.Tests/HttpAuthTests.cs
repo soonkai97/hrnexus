@@ -59,8 +59,8 @@ public class HttpAuthTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task Login_Returns200_WithValidSeededCredentials()
     {
-        // HRADMIN/Admin@1234 is seeded by SeedDemoUsersAsync on startup.
-        var resp = await LoginAsync("HRADMIN", "Admin@1234", "10.0.0.1");
+        // HRADMIN is seeded by the fixture, the way a first start does it.
+        var resp = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.0.1");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
     }
 

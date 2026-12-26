@@ -6,7 +6,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { ensureRole } from '../shared/api';
-import { loginAdmin, loginAs } from '../shared/helpers';
+import { ADMIN, loginAdmin, loginAs } from '../shared/helpers';
 
 /**
  * Payroll run screens (Phase 8c-6).
@@ -43,7 +43,7 @@ async function makeRole(api: APIRequestContext, name: string): Promise<string> {
 async function adminApi(): Promise<APIRequestContext> {
   const api = await pwRequest.newContext({ baseURL: API });
   const r = await api.post('/api/auth/login', {
-    data: { staffId: 'HRADMIN', password: 'Admin@1234' },
+    data: ADMIN,
   });
   expect(r.ok(), `admin login (${r.status()})`).toBeTruthy();
   return api;

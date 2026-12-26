@@ -13,6 +13,15 @@ import { ensureRole } from './api';
  */
 const ADMIN_BASE = process.env['BASE_URL'] ?? 'http://localhost:8080';
 
+/**
+ * The first administrator. A new install gets the password chosen in FIRST_ADMIN_PASSWORD, so run the tests with the
+ * same variable. The fallback is what local databases from before that setting still have.
+ */
+export const ADMIN_CREDS = {
+  staffId: 'HRADMIN',
+  password: process.env['FIRST_ADMIN_PASSWORD'] || 'Admin@1234',
+};
+
 export const STAFF_CREDS = {
   staffId:  'TESTSTAFF01',
   password: 'Test@1234',
@@ -27,12 +36,16 @@ export default async function globalSetup(): Promise<void> {
     let loginStatus: number;
     try {
       const login = await api.post('/api/auth/login', {
-        data: { staffId: 'HRADMIN', password: 'Admin@1234' },
+        data: ADMIN_CREDS,
       });
       loginStatus = login.status();
     } catch (err) {
       console.warn(`[global-setup] Could not reach API at ${ADMIN_BASE}. Is Docker running? Staff E2E tests will fail.\n${err}`);
       return;
+    }
+    if (loginStatus === 401) {
+      // Carrying on would fail every admin scenario and lock the account.
+      throw new Error('[global-setup] HRADMIN was refused. Set FIRST_ADMIN_PASSWORD to the password this database was created with.');
     }
     if (loginStatus !== 200) {
       console.warn(`[global-setup] HRADMIN login failed (HTTP ${loginStatus}). Staff E2E tests will fail.`);

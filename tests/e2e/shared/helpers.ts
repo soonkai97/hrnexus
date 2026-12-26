@@ -1,7 +1,7 @@
 ﻿import type { Page } from '@playwright/test';
-import { STAFF_CREDS } from './global-setup';
+import { ADMIN_CREDS, STAFF_CREDS } from './global-setup';
 
-export const ADMIN = { staffId: 'HRADMIN', password: 'Admin@1234' };
+export const ADMIN = ADMIN_CREDS;
 /** Employee-role account created by global-setup — a plain employee with no management permissions. */
 export const STAFF = STAFF_CREDS;
 

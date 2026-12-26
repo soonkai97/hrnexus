@@ -1,5 +1,6 @@
 import { test, expect, request as pwRequest, type APIRequestContext } from '@playwright/test';
 import { ensureRole, futureWeekday } from '../shared/api';
+import { ADMIN } from '../shared/helpers';
 
 /**
  * Phase 7o: access is decided by permissions, never by what a role is called.
@@ -10,7 +11,6 @@ import { ensureRole, futureWeekday } from '../shared/api';
  * permission, cannot be deleted) even though it can now be renamed.
  */
 
-const ADMIN = { staffId: 'HRADMIN', password: 'Admin@1234' };
 const API = process.env['BASE_URL'] ?? 'http://localhost:8080';
 const PASSWORD = 'Test@1234';
 

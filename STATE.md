@@ -8,7 +8,7 @@ learned → Last session (resume pointer).
 ## Verified facts
 
 - `HRADMIN` is real seed data (`SeedData.cs`) — the first-run administrator login, created only in an
-  empty database, holding the first administrator role (the role flagged `IsSystem`; `ADMINISTRATOR` on a
+  empty database with the password from `FIRST_ADMIN_PASSWORD` (no default), holding the first administrator role (the role flagged `IsSystem`; `ADMINISTRATOR` on a
   new install). `HRMANAGER` is **not** seeded anywhere in code; it's a real account created later. Both
   are hidden from the roster via `Staff.IsHidden`. No role is special because of its name (Phase 7o).
 - **Clock-in/out (WorkLog), per-job `MaxShiftDays` and shift-derived pay were removed in Phase 7**

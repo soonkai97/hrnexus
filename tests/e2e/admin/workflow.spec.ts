@@ -1,5 +1,6 @@
 import { test, expect, request as pwRequest } from '@playwright/test';
 import { ensureRole, futureWeekday } from '../shared/api';
+import { ADMIN } from '../shared/helpers';
 
 /**
  * FULL BUSINESS WORKFLOW — the end-to-end path, in one chained test.
@@ -16,7 +17,6 @@ import { ensureRole, futureWeekday } from '../shared/api';
  * shared-host auth cookie of one identity never clobbers the other.
  */
 
-const ADMIN = { staffId: 'HRADMIN', password: 'Admin@1234' };
 const API   = 'http://localhost:8080';   // one app, one backend
 
 

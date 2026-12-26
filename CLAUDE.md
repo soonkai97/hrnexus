@@ -541,7 +541,7 @@ Any `<p-menu>`, `<p-select>`, `<p-multiselect>`, or `<p-datepicker>` inside a ca
 There is currently **no production deployment** (the server was removed on 13 Nov 2026). When one exists:
 run the base `docker-compose.yml` with the variables in `.env.example` (never commit `.env`), use
 `./deploy.sh`, and recreate a deploy workflow as described in `docs/process/git-workflow.md`.
-Production keys (`JWT_SECRET`, `PII_ENCRYPTION_KEY`, database password, VAPID keys) come from the server
+Production keys (`JWT_SECRET`, `FIRST_ADMIN_PASSWORD` for the first start, `PII_ENCRYPTION_KEY`, database password, VAPID keys) come from the server
 environment only. **Never change `PII_ENCRYPTION_KEY` once data is encrypted.**
 
 ---
@@ -1171,8 +1171,9 @@ permissions. What replaces the names:
   refuses to edit it. It can be renamed, never deleted. Do not look it up by name.
 - **Lock-out protection** is by permission: `RolesManageInvariant.EnsureNotTheLastAsync` stops the last active
   `roles.manage` holder from being deactivated or deleted.
-- **`HRADMIN`** (documented first-run password) is created **only in an empty database**, counting deleted accounts,
-  so deleting or renaming it can never bring the default password back.
+- **`HRADMIN`** is created **only in an empty database**, counting deleted accounts, with the password in `FIRST_ADMIN_PASSWORD`
+  (`FirstAdmin:Password`, at least 12 characters). There is **no default**: without it the first start stops before writing anything
+  and says what to set. Later starts ignore it. Never put a built-in password back; the repository is public.
 - The access token carries no role claim and the frontend has no role tier: use `permissionGuard` and the
   permission service.
 
@@ -1278,7 +1279,7 @@ dotnet test
 | shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
 | web components | 24 | 685 | ✅ |
 | backend Application.Tests | — | 1185 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 117 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 124 | ✅ |
 | backend Infrastructure.Tests | — | 18 | ✅ |
 | E2E (Playwright) | 20 | 89 | ✅ |
 
@@ -1394,7 +1395,7 @@ npx ng test web        --no-watch   # 685 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1320 tests (1185 Application + 117 Integration + 18 Infrastructure)
+dotnet test                          # 1327 tests (1185 Application + 124 Integration + 18 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```
@@ -1425,7 +1426,7 @@ E2E tests live in `tests/e2e/{admin,staff}/` and use Playwright. There is **one*
 `admin/` signs in as the administrator, `staff/` as a plain employee.
 Run against the Docker deployment (`BASE_URL`, default `http://localhost:8080`).
 
-**Seeded test credentials (administrator):** staffId=`HRADMIN`, password=`Admin@1234` (holds the first administrator role, so every permission)  
+**Seeded test credentials (administrator):** staffId=`HRADMIN`, password from `FIRST_ADMIN_PASSWORD` (set it to what the database was created with; the fallback `Admin@1234` is only for local databases from before that setting) (holds the first administrator role, so every permission)  
 **E2E employee account (created by global-setup):** staffId=`TESTSTAFF01`, password=`Test@1234` (EMPLOYEE role, no management permissions)
 
 **Run commands:**

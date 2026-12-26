@@ -17,6 +17,9 @@ namespace HRNexus.Integration.Tests;
 /// </summary>
 public sealed class PostgresFixture : IAsyncLifetime
 {
+    /// <summary>What these tests choose as the first administrator's password (an install chooses its own).</summary>
+    public const string AdminPassword = "Integration-Admin-1";
+
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17-alpine")
         .WithDatabase("hrnexus_test")
         .WithUsername("test")
@@ -39,7 +42,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         await db.Database.MigrateAsync();
         // The documented first-run account is created only in an EMPTY database, and other tests add staff
         // before the API starts, so seed here (while it is empty) the way a first start would.
-        await SeedData.SeedDemoUsersAsync(db, new PasswordHasher());
+        await SeedData.SeedDemoUsersAsync(db, new PasswordHasher(), AdminPassword);
     }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();

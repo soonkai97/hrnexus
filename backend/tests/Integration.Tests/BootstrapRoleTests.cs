@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using HRNexus.Domain.Constants;
 using HRNexus.Infrastructure.Auth;
 using HRNexus.Infrastructure.Persistence;
@@ -25,7 +27,7 @@ public class BootstrapRoleTests(PostgresFixture fx)
     private const string PreviousMigration = "20261113161954_RetirePortalAdminPermission";
 
     private static async Task SeedAsync(AppDbContext db) =>
-        await SeedData.SeedDemoUsersAsync(db, new PasswordHasher());
+        await SeedData.SeedDemoUsersAsync(db, new PasswordHasher(), PostgresFixture.AdminPassword);
 
     private async Task<AppDbContext> FreshDbAsync()
     {
@@ -153,6 +155,60 @@ public class BootstrapRoleTests(PostgresFixture fx)
 
         Assert.False(await db.Staff.AnyAsync(s => s.StaffId == "HRADMIN"), "the documented first-run account must stay gone");
         Assert.Equal(2, await db.Staff.IgnoreQueryFilters().CountAsync());   // OWNER2 + the deleted HRADMIN row only
+    }
+
+    // ── The first administrator's password ───────────────────────────────────────
+
+    /// <summary>
+    /// WHY: this repository is public, so a built-in password would give every new install away. Without a proper one
+    /// chosen by the installer the first start stops, before it writes anything, and says what to set (never what was set).
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("Short-pw-11")]
+    [InlineData("Admin@1234")]        // published in this repository's history
+    public async Task An_empty_database_is_not_set_up_without_a_password_chosen_for_it(string? password)
+    {
+        await using var db = await FreshDbAsync();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SeedData.SeedDemoUsersAsync(db, new PasswordHasher(), password));
+
+        Assert.Contains("FIRST_ADMIN_PASSWORD", ex.Message);
+        if (!string.IsNullOrWhiteSpace(password)) Assert.DoesNotContain(password, ex.Message);
+        Assert.False(await db.Roles.AnyAsync());
+        Assert.False(await db.Staff.IgnoreQueryFilters().AnyAsync());
+    }
+
+    /// <summary>WHY: the setting is only for the first start, so it can be taken out of the environment afterwards and never changes a password.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Another-password-2")]
+    public async Task A_database_with_accounts_ignores_the_setting(string? later)
+    {
+        await using var db = await FreshDbAsync();
+        await SeedAsync(db);
+
+        await SeedData.SeedDemoUsersAsync(db, new PasswordHasher(), later);
+
+        var admin = await db.Staff.AsNoTracking().SingleAsync();
+        Assert.True(new PasswordHasher().Verify(PostgresFixture.AdminPassword, admin.PasswordHash));
+    }
+
+    /// <summary>WHY: proves the API really passes the server's setting on, not only that the seed accepts one.</summary>
+    [Fact]
+    public async Task The_api_creates_the_first_administrator_with_the_password_from_its_settings()
+    {
+        await using var db = await FreshDbAsync();
+        await using var api = new TestApiFactory(db.Database.GetConnectionString()!);
+        await using var configured = api.WithWebHostBuilder(b => b.UseSetting("FirstAdmin:Password", "From-the-server-3"));
+
+        using var client = configured.CreateClient();
+        async Task<HttpStatusCode> SignIn(string password) =>
+            (await client.PostAsJsonAsync("/api/auth/login", new { staffId = "HRADMIN", password })).StatusCode;
+
+        Assert.Equal(HttpStatusCode.OK, await SignIn("From-the-server-3"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await SignIn("Admin@1234"));
     }
 
     // ── Existing install: the migration ──────────────────────────────────────────

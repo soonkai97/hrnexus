@@ -5,6 +5,8 @@ using HRNexus.Api.Middleware;
 using HRNexus.Domain.Constants;
 using HRNexus.Infrastructure.Auth;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 using E = HRNexus.Domain.Entities;
 using P = HRNexus.Domain.Constants.AppConstants.Permissions;
@@ -212,5 +214,30 @@ public class OwnPasswordTests(PostgresFixture fx) : IAsyncLifetime
             .Select(m => $"{m.DeclaringType!.Name}.{m.Name}");
 
         Assert.Equal(["AuthController.ChangePassword"], open);
+    }
+
+    /// <summary>
+    /// WHY: until this feature nobody could choose a password, so existing ones are known to whoever set them. Their holders are signed
+    /// out too, or an open page would start being refused. Whoever chose their own already is left alone.
+    /// </summary>
+    [Fact]
+    public async Task ExistingAccounts_AreAskedOnce_UnlessTheyAlreadyChose()
+    {
+        await using var db = fx.NewDbOn($"ask_{Guid.NewGuid():N}");
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261226090921_StaffMustChangePassword");
+        var known = E.Staff.Create("KNOWN", "Known", "Password", null, "hash", []);
+        var chosen = E.Staff.Create("CHOSEN", "Own", "Password", null, "hash", []);
+        foreach (var s in new[] { known, chosen }) s.SetRefreshToken($"token-{s.StaffId}", DateTime.UtcNow.AddDays(30));
+        db.Staff.AddRange(known, chosen);
+        db.AuditLogs.Add(E.AuditLog.Create("Staff", chosen.Id.ToString(), "PasswordChanged", null, "Own Password"));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await migrator.MigrateAsync();
+
+        var after = await db.Staff.OrderBy(s => s.StaffId).Select(s => new { s.StaffId, s.MustChangePassword, s.RefreshToken }).ToListAsync();
+        Assert.Equal([new { StaffId = "CHOSEN", MustChangePassword = false, RefreshToken = (string?)"token-CHOSEN" },
+                      new { StaffId = "KNOWN", MustChangePassword = true, RefreshToken = (string?)null }], after);
     }
 }

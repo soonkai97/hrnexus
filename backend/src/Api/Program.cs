@@ -149,7 +149,7 @@ if (!string.IsNullOrWhiteSpace(otlpEndpoint))
 // Per-IP fixed-window limiter on the auth endpoints. This is the FLOOD/credential-stuffing
 // defence (many accounts probed from one source); per-account lockout (see LoginCommand) is
 // the complementary single-account brute-force defence. The "auth" policy is applied via
-// [EnableRateLimiting("auth")] on AuthController.
+// [EnableRateLimiting("auth")] on AuthController; reading who is signed in (GET me, me/permissions) does not count.
 const string AuthRateLimitPolicy = "auth";
 // Coarse anti-flood ceiling, NOT the primary brute-force control (that's the per-account lockout
 // in LoginCommand, which a shared IP can't dilute). Whole venues sit behind ONE wifi/NAT public IP,

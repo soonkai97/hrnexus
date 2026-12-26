@@ -197,6 +197,28 @@ public class HttpAuthTests(PostgresFixture fx) : IAsyncLifetime
         Assert.Null(refresh);
     }
 
+    /// <summary>
+    /// WHY: every page asks who is signed in and what they may do. A venue shares one address, so if those reads counted as sign-in
+    /// attempts, people opening pages would lock each other out. (These tests allow 10 a minute.)
+    /// </summary>
+    [Fact]
+    public async Task OpeningPages_DoesNotUseUpTheSignInAttemptsOfTheAddress()
+    {
+        const string ip = "10.0.0.41";
+        await SeedLoginAccountAsync("PAGEUSER", "Page@1234");
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Ip", ip);
+        (await client.PostAsJsonAsync("/api/auth/login", new { staffId = "PAGEUSER", password = "Page@1234" })).EnsureSuccessStatusCode();
+
+        for (var i = 0; i < 15; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me/permissions")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me")).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync("PAGEUSER", "Page@1234", ip)).StatusCode);
+    }
+
     [Fact]
     public async Task AuthEndpoint_Returns429_WhenIpFloodsBeyondWindowLimit()
     {

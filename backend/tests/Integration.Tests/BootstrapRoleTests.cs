@@ -79,6 +79,7 @@ public class BootstrapRoleTests(PostgresFixture fx)
         Assert.Equal(AppConstants.Permissions.All.OrderBy(k => k), held.OrderBy(k => k));
 
         var hradmin = await db.Staff.SingleAsync(s => s.StaffId == "HRADMIN");
+        Assert.True(hradmin.IsHidden, "the set-up account is not one of the staff, so it stays out of the staff list");
         Assert.Contains(await db.StaffRoles.Where(sr => sr.EmployeeId == hradmin.Id).Select(sr => sr.RoleId).ToListAsync(), id => id == admin.Id);
         Assert.DoesNotContain(roles, r => r.Name is "SUPERADMIN" or "MANAGER");
     }

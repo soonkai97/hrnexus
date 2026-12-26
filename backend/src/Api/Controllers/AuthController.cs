@@ -69,12 +69,14 @@ public class AuthController(IMediator mediator) : ControllerBase
     /// <summary>Effective permission keys for the signed-in user — drives FE guards/UI gating.</summary>
     [HttpGet("me/permissions")]
     [Authorize]
+    [DisableRateLimiting]   // read by every page of someone signed in; it tries no password, and a venue shares one address
     public async Task<IActionResult> GetMyPermissions(CancellationToken ct)
         => Ok(await mediator.Send(new HRNexus.Application.Permissions.Queries.GetMyPermissionsQuery(), ct));
 
 
     [HttpGet("me")]
     [Authorize]
+    [DisableRateLimiting]
     public async Task<IActionResult> GetMe(CancellationToken ct)
     {
         var employeeId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);

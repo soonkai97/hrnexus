@@ -66,7 +66,7 @@ Prerequisites: Docker, or Node 22 + .NET 10 SDK + PostgreSQL 17 for running with
 
 ```bash
 # Full stack
-cp .env.example .env              # fill in the values, FIRST_ADMIN_PASSWORD included (never commit .env)
+cp .env.example .env              # fill in the values: both keys and FIRST_ADMIN_PASSWORD (never commit .env)
 docker compose build --no-cache && docker compose up -d
 ```
 
@@ -86,6 +86,11 @@ The first start on an empty database creates one account, `HRADMIN`, with the pa
 (at least 12 characters; there is no default, and without it the API stops and says so). Keep the single quotes around it
 in `.env`, or a `$` in the password is replaced. Without Docker the variable is `FirstAdmin__Password`. Sign in, then remove it.
 If the first password went wrong on a new, still empty install, `docker compose down -v` deletes the database so you can start again.
+
+`JWT_SECRET` signs every login and `PII_ENCRYPTION_KEY` encrypts personal and pay data (without Docker: `Jwt__Key`, `Pii__Key`). For a new
+database generate each with `openssl rand -hex 32`; the API does not start with a key published in this repository. Never change
+`PII_ENCRYPTION_KEY` once the database has data. **Already have a local database and no `PII_ENCRYPTION_KEY` in `.env`?** It was encrypted with the
+public default: do not add a new key, set `ALLOW_PUBLIC_ENCRYPTION_KEY=true` instead (your own computer only).
 
 ## Test
 

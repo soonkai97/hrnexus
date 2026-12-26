@@ -61,6 +61,13 @@ public sealed class PostgresFixture : IAsyncLifetime
         return new AppDbContext(opts, new TestCurrentUser(), Encryptor);
     }
 
+    /// <summary>As if someone hired through the API had already chosen their own password (OwnPasswordTests covers doing it), so a test can sign in as them.</summary>
+    public async Task HasChosenPasswordAsync(string staffId)
+    {
+        await using var db = NewDb();
+        Assert.Equal(1, await db.Staff.Where(s => s.StaffId == staffId).ExecuteUpdateAsync(u => u.SetProperty(s => s.MustChangePassword, false)));
+    }
+
     /// <summary>A context on a DIFFERENT, throwaway database in the same container (created on first
     /// migrate), for tests that need an empty or specially prepared database.</summary>
     public AppDbContext NewDbOn(string database)

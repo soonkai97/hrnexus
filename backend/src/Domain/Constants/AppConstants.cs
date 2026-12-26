@@ -119,6 +119,9 @@ public static class AppConstants
         public const string RefreshToken = "hrnexus_rt";
     }
 
+    /// <summary>In the access token while the password is one somebody else set: only choosing an own one is allowed.</summary>
+    public const string MustChangePasswordClaim = "mustChangePassword";
+
     // ── Brute-force lockout ──────────────────────────────────────────────────────
     public static class Lockout
     {

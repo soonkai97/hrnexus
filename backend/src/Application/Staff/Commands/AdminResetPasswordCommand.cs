@@ -25,8 +25,7 @@ public class AdminResetPasswordCommandHandler(IAppDbContext db, IPasswordHasher 
         // Knowing someone's password is having their access.
         await ceiling.EnsureMayControlAsync(employeeId, ct);
 
-        emp.SetPasswordHash(hash);
-        emp.ClearRefreshToken();
+        emp.SetTemporaryPassword(hash);
         await audit.LogAsync("Staff", employeeId.ToString(), "PasswordReset", null, "Admin", null, ct);   // saves the new password too
         await db.SaveChangesAsync(ct);
     }

@@ -145,3 +145,61 @@ describe('AuthService — refreshToken() logout policy', () => {
     expect(logoutSpy).not.toHaveBeenCalled();
   });
 });
+
+// ── changePassword() ──────────────────────────────────────────────────────────
+// WHY: someone may sit on this page longer than an access token lives, and the interceptor leaves auth endpoints alone;
+// without its own renewal the change would fail for a person who did nothing wrong.
+describe('AuthService — changePassword()', () => {
+  let service: AuthService;
+  let http: HttpTestingController;
+  const user = {
+    id: '1',
+    staffId: 'A1',
+    fullName: 'A',
+    email: '',
+    roles: [],
+    mustChangePassword: false,
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    service = TestBed.inject(AuthService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+    localStorage.clear();
+  });
+
+  it('keeps the session with what the server now says about the account', () => {
+    service.changePassword('old123', 'new123').subscribe();
+    const req = http.expectOne('/api/auth/change-password');
+    expect(req.request.body).toEqual({ currentPassword: 'old123', newPassword: 'new123' });
+    req.flush({ user });
+    expect(service.user()?.mustChangePassword).toBe(false);
+  });
+
+  it('renews an expired token once and sends the change again', () => {
+    let done = false;
+    service.changePassword('old123', 'new123').subscribe(() => (done = true));
+    http
+      .expectOne('/api/auth/change-password')
+      .flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/auth/refresh').flush({ user: { ...user, mustChangePassword: true } });
+    http.expectOne('/api/auth/change-password').flush({ user });
+    expect(done).toBe(true);
+  });
+
+  it('passes a refusal on without trying again', () => {
+    let status = 0;
+    service.changePassword('wrong1', 'new123').subscribe({ error: (e) => (status = e.status) });
+    http
+      .expectOne('/api/auth/change-password')
+      .flush({ error: 'no' }, { status: 400, statusText: 'Bad Request' });
+    expect(status).toBe(400);
+  });
+});

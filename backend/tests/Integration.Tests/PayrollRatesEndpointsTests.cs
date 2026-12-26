@@ -52,6 +52,7 @@ public class PayrollRatesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
             staffId, firstName = "Rate", lastName = staffId, email = (string?)null, password = "Test@1234", roles = new[] { roleId },
         });
         Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        await fx.HasChosenPasswordAsync(staffId);
         return (await LoginAsync(staffId, "Test@1234"), staffId);
     }
 

@@ -46,3 +46,23 @@ export function futureWeekday(daysAhead: number): string {
   while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d.getTime() + 86_400_000);
   return d.toISOString().slice(0, 10);
 }
+
+/** What an administrator types when hiring in these tests. The person then chooses their own, as everyone must. */
+export const FIRST_PASSWORD = 'First@1234';
+
+/** First sign-in of someone just hired with FIRST_PASSWORD: chooses `password`. `api` is signed in as them afterwards. */
+export async function chooseOwnPassword(
+  api: APIRequestContext,
+  staffId: string,
+  password: string,
+): Promise<void> {
+  const login = await api.post('/api/auth/login', { data: { staffId, password: FIRST_PASSWORD } });
+  if (!login.ok()) throw new Error(`first sign-in ${staffId} failed (${login.status()})`);
+  const change = await api.post('/api/auth/change-password', {
+    data: { currentPassword: FIRST_PASSWORD, newPassword: password },
+  });
+  if (!change.ok())
+    throw new Error(
+      `choose password ${staffId} failed (${change.status()}): ${await change.text()}`,
+    );
+}

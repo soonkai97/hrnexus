@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Domain.Constants;
 using HRNexus.Domain.Entities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
@@ -15,13 +16,14 @@ public class TokenService(IConfiguration config) : ITokenService
     {
         var key    = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(config["Jwt:Key"]!));
         var creds  = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub,   employee.Id.ToString()),
             new Claim(JwtRegisteredClaimNames.Email, employee.Email ?? ""),
             new Claim("fullName",                    employee.FullName),
             new Claim("staffId",                     employee.StaffId),
         };
+        if (employee.MustChangePassword) claims.Add(new Claim(AppConstants.MustChangePasswordClaim, "true"));
         // Short-lived access token: the long-lived (30-day) refresh cookie carries the "stay signed
         // in" session, and every refresh re-checks IsActive and re-issues fresh role/claims — so
         // deactivating or demoting a user takes effect within this window instead of after 30 days.

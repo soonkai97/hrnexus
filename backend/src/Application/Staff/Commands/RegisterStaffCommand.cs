@@ -41,10 +41,13 @@ public class RegisterStaffCommandHandler(IAppDbContext db, IPasswordHasher hashe
 
         await ceiling.EnsureMayChangeRolesAsync(req.Roles, ct);
 
+        var hash     = hasher.Hash(req.Password);
         var employee = HRNexus.Domain.Entities.Staff.Create(normalizedId, req.FirstName, req.LastName, req.Email,
-            hasher.Hash(req.Password), req.Roles,
+            hash, req.Roles,
             PhoneNormalizer.Normalize(req.PhoneNumber),
             req.IcNo, req.PassportNo, req.DateOfBirth);
+
+        employee.SetTemporaryPassword(hash);
 
         db.Staff.Add(employee);
         var roleNames = await db.Roles.Where(r => req.Roles.Contains(r.Id)).Select(r => r.Name).ToListAsync(ct);

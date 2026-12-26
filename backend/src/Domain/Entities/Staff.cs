@@ -12,6 +12,10 @@ public class Staff : IHasAudit, ISoftDelete
     public string FullName         => $"{FirstName} {LastName}".Trim();
     public string? Email           { get; private set; }
     public string PasswordHash     { get; private set; } = default!;
+    /// <summary>
+    /// Somebody else set the password and so knows it. The account can do nothing but choose its own until then.
+    /// </summary>
+    public bool   MustChangePassword { get; private set; }
     /// <summary>Normalized role rows — loaded automatically via AutoInclude.</summary>
     public List<StaffRole> RoleEntries { get; private set; } = new();
 
@@ -104,7 +108,22 @@ public class Staff : IHasAudit, ISoftDelete
         RefreshTokenExpiry = null;
     }
 
-    public void ChangePassword(string newHash) => PasswordHash = newHash;
+    /// <summary>The person chose this password themselves. No session can be renewed after this; the caller starts a new one.</summary>
+    public void ChangePassword(string newHash)
+    {
+        PasswordHash       = newHash;
+        MustChangePassword = false;
+        ClearRefreshToken();
+        RegisterSuccessfulLogin();
+    }
+
+    /// <summary>Somebody else set this password (hiring, or a reset), so it only serves to choose an own one. No session can be renewed after this.</summary>
+    public void SetTemporaryPassword(string hash)
+    {
+        PasswordHash       = hash;
+        MustChangePassword = true;
+        ClearRefreshToken();
+    }
 
     // ── Brute-force lockout behaviour ────────────────────────────────────────
 
@@ -161,7 +180,6 @@ public class Staff : IHasAudit, ISoftDelete
     }
 
     public void UpdateProfile(string? phoneNumber) => PhoneNumber = phoneNumber;
-    public void SetPasswordHash(string hash) => PasswordHash = hash;
 
     public void UpdateDetails(string staffId, string firstName, string? lastName, string? email, List<Guid> roles,
         string? phoneNumber, string? icNo = null, string? passportNo = null,

@@ -1,5 +1,5 @@
 import { test, expect, request as pwRequest, type APIRequestContext } from '@playwright/test';
-import { ensureRole, futureWeekday } from '../shared/api';
+import { chooseOwnPassword, ensureRole, FIRST_PASSWORD, futureWeekday } from '../shared/api';
 import { ADMIN } from '../shared/helpers';
 
 /**
@@ -43,14 +43,13 @@ test.describe.serial('Negative paths — guards reject cleanly (full stack)', ()
 
     roleId = await ensureRole(admin, roleName);
     r = await admin.post('/api/staff', { data: {
-      staffId, firstName: 'Neg', lastName: 'Case', email: null, password,
+      staffId, firstName: 'Neg', lastName: 'Case', email: null, password: FIRST_PASSWORD,
       roles: [roleId],
     } });
     expect(r.ok(), 'hire staff').toBeTruthy();
 
     staff = await pwRequest.newContext({ baseURL: API });
-    r = await staff.post('/api/auth/login', { data: { staffId, password } });
-    expect(r.ok(), 'staff login').toBeTruthy();
+    await chooseOwnPassword(staff, staffId, password);
   });
 
   test.afterAll(async () => { await admin?.dispose(); await staff?.dispose(); });

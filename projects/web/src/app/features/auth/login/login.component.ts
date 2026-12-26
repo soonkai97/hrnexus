@@ -39,7 +39,9 @@ export class AdminLoginComponent {
     this.auth.login({ ...this.form.value, staffId }).subscribe({
       // Any active account may sign in; the shell loads the effective permissions and each route's
       // permissionGuard decides what the user can open.
-      next: () => this.router.navigate(['/home']),
+      // Someone whose password was set for them chooses their own first.
+      next: (res) =>
+        this.router.navigate([res.user?.mustChangePassword ? '/auth/change-password' : '/home']),
       error: () => {
         this.error.set('Invalid Staff ID or password.');
         this.loading.set(false);

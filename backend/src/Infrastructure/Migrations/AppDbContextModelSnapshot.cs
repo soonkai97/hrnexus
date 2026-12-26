@@ -1064,6 +1064,9 @@ namespace HRNexus.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("PassportNo")
                         .HasColumnType("text");
 

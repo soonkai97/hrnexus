@@ -74,8 +74,12 @@
         (click)="togglePush()" />
     </p-card>
 
-    <!-- Sign out -->
+    <!-- Password and sign out -->
     <div class="sign-out-wrap">
+      <p-button
+        label="Change password"
+        severity="secondary"
+        routerLink="/auth/change-password" />
       <p-button
         label="Sign Out"
         severity="danger"

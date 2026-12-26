@@ -188,11 +188,43 @@ public class StaffRowConflictTests(PostgresFixture fx)
     public async Task TheOldPassword_IsRefused_WhenItWasResetMeanwhile()
     {
         var staff = await SeedAsync();
-        await using var db = fx.NewDb(new JustBeforeSave(() => ChangeAsync(staff.Id, s => s.SetPasswordHash(Hasher.Hash("Changed@123")))));
+        await using var db = fx.NewDb(new JustBeforeSave(() => ChangeAsync(staff.Id, s => s.ChangePassword(Hasher.Hash("Changed@123")))));
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Login(db).Handle(new(staff.StaffId, Password), CancellationToken.None));
 
         await using var check = fx.NewDb();
         Assert.Null((await check.Staff.SingleAsync(s => s.Id == staff.Id)).RefreshToken);
+    }
+
+    /// <summary>WHY: a session being renewed at the moment of a reset or a deactivation must not get one more working token out of it.</summary>
+    [Theory]
+    [InlineData("reset")]
+    [InlineData("deactivate")]
+    public async Task RenewingASession_IsRefused_WhenItWasEndedMeanwhile(string how)
+    {
+        var token = Guid.NewGuid().ToString("N");
+        var staff = await SeedAsync(token);
+        await using var db = fx.NewDb(new JustBeforeSave(() => ChangeAsync(staff.Id, s =>
+        {
+            if (how == "reset") s.SetTemporaryPassword(Hasher.Hash("Changed@123")); else s.Deactivate();
+        })));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            new RefreshTokenCommandHandler(db, new Tokens()).Handle(new(token), CancellationToken.None));
+    }
+
+    /// <summary>WHY: anyone can type a wrong password for anyone; that must not sign the person out.</summary>
+    [Fact]
+    public async Task RenewingASession_StillWorks_WhenAWrongPasswordIsTypedMeanwhile()
+    {
+        var token = Guid.NewGuid().ToString("N");
+        var staff = await SeedAsync(token);
+        await using var db = fx.NewDb(new JustBeforeSave(() => WrongPasswordAsync(staff.Id)));
+
+        var result = await new RefreshTokenCommandHandler(db, new Tokens()).Handle(new(token), CancellationToken.None);
+
+        Assert.Equal(token, result.RefreshToken);
+        await using var check = fx.NewDb();
+        Assert.Equal(1, (await check.Staff.SingleAsync(s => s.Id == staff.Id)).AccessFailedCount);
     }
 }

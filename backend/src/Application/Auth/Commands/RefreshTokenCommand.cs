@@ -1,4 +1,5 @@
-﻿using HRNexus.Application.Common.Interfaces;
+﻿using HRNexus.Application.Common;
+using HRNexus.Application.Common.Interfaces;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,7 +10,11 @@ public record RefreshTokenCommand(string RefreshToken) : IRequest<LoginResult>;
 public class RefreshTokenCommandHandler(IAppDbContext db, ITokenService tokens)
     : IRequestHandler<RefreshTokenCommand, LoginResult>
 {
-    public async Task<LoginResult> Handle(RefreshTokenCommand req, CancellationToken ct)
+    // A clash means a sign-in attempt, a reset or a deactivation saved the row first, so look again: a session that was ended
+    // meanwhile must not get one more access token.
+    public Task<LoginResult> Handle(RefreshTokenCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => RefreshAsync(req, ct));
+
+    private async Task<LoginResult> RefreshAsync(RefreshTokenCommand req, CancellationToken ct)
     {
         var employee = await db.Staff
             .FirstOrDefaultAsync(e =>
@@ -28,15 +33,7 @@ public class RefreshTokenCommandHandler(IAppDbContext db, ITokenService tokens)
         // never expires and a lost response is harmless (the token in the cookie is still valid).
         employee.SetRefreshToken(req.RefreshToken, DateTime.UtcNow.AddDays(30));
 
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // A concurrent refresh already slid the expiry — benign now that the token isn't rotated
-            // (it's unchanged and still valid), so keep the session alive instead of logging out.
-        }
+        await db.SaveChangesAsync(ct);
 
         return new LoginResult(access, req.RefreshToken, 30 * 60,
             UserDtoFactory.From(employee));

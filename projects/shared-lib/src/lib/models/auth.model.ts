@@ -20,6 +20,8 @@ export interface AuthUser {
   email: string;
   /** Assigned role NAMES, for display (the profile card). What a person may open or do is decided by permissions, never by a role's name. */
   roles: string[];
+  /** Somebody else set the password: the server refuses everything until the person chooses their own. */
+  mustChangePassword?: boolean;
 }
 
 export interface ForgotPasswordRequest  { staffId: string; }

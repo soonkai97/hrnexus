@@ -5,7 +5,7 @@ import {
   type APIRequestContext,
   type Page,
 } from '@playwright/test';
-import { ensureRole } from '../shared/api';
+import { chooseOwnPassword, ensureRole, FIRST_PASSWORD } from '../shared/api';
 import { ADMIN, loginAdmin, loginAs } from '../shared/helpers';
 
 /**
@@ -63,7 +63,7 @@ async function hire(
       firstName: 'Pay',
       lastName: staffId,
       email: null,
-      password: PASSWORD,
+      password: FIRST_PASSWORD,
       roles: roleId ? [roleId] : [],
     },
   });
@@ -84,6 +84,12 @@ async function hire(
   if (reportsTo) {
     const rt = await api.put(`/api/staff/${id}/reports-to`, { data: { managerId: reportsTo } });
     expect(rt.ok(), `reports-to (${rt.status()})`).toBeTruthy();
+  }
+  if (roleId) {
+    // Only the managers sign in.
+    const own = await pwRequest.newContext({ baseURL: API });
+    await chooseOwnPassword(own, staffId, PASSWORD);
+    await own.dispose();
   }
   const person = { id, staffId };
   hired.push(person);

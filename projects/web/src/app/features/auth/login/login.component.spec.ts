@@ -149,6 +149,16 @@ describe('AdminLoginComponent', () => {
       expect(mockPermissions.has).not.toHaveBeenCalled();
       expect(component.error()).toBe('');
     });
+
+    it('sends someone whose password was set for them to choose their own first', () => {
+      mockAuth.login.mockReturnValue(of({ user: { roles: [], mustChangePassword: true } }));
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      component.form.patchValue({ staffId: 'NC002', password: 'pass123' });
+
+      component.submit();
+
+      expect(navigate).toHaveBeenCalledWith(['/auth/change-password']);
+    });
   });
 
   // ── submit() — error path ─────────────────────────────────────────────────────

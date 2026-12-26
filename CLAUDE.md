@@ -130,7 +130,7 @@ management pages add a `permissionGuard`. The landing redirect is `/home` for ev
 /roles                 permissionGuard('roles.manage')
 /policy                permissionGuard('policy.manage')
 /cash-advances         permissionGuard('cashadvance.manage')
-/auth/**               login, forgot-password (public)
+/auth/**               login, forgot-password (public); change-password (needs a session)
 ```
 
 `/account` was removed; own profile and push notifications live on `/profile`. There is no `portal` login
@@ -1185,8 +1185,13 @@ permissions. What replaces the names:
   or existing person, one by one or in bulk; and, only for an account with no more access than yours, password reset, staff ID change, activate, deactivate
   and delete. It reads the database, not the cache, and refuses with 403; the command then drops the person's cached permissions, and the audit row is
   saved with the change. A new command that touches access must ask it and add an attack to that test.
-  **Known gaps:** whoever sets a password knows it until people can change their own (there is no such page yet), and someone with `staff.manage` and
-  `payroll.signoff` can make a second account they control somebody's manager.
+  **Known gap:** someone with `staff.manage` and `payroll.signoff` can make a second account they control somebody's manager.
+- **People choose their own password** (`OwnPasswordTests`). Hiring and resetting set `Staff.MustChangePassword`; while it is set the access token carries a
+  claim and `OwnPasswordMiddleware` refuses every `[Authorize]` endpoint and the hub (403, `password_change_required`) except the one marked
+  `[AllowTemporaryPassword]`, `POST /api/auth/change-password`. New endpoints are refused by default; do not add that mark elsewhere. Changing it ends
+  every other session (at the next renewal, so within 30 minutes), counts wrong guesses toward the sign-in lock, and is audited (`PasswordChanged`). `authGuard` sends the person to
+  `/auth/change-password`, which the profile page also links to. A test that hires through the API and signs in as that person calls
+  `fx.HasChosenPasswordAsync` (integration) or `chooseOwnPassword` (E2E).
 - The access token carries no role claim and the frontend has no role tier: use `permissionGuard` and the
   permission service.
 
@@ -1289,12 +1294,12 @@ dotnet test
 
 | Layer | Test files | Tests | Status |
 |---|---|---|---|
-| shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
-| web components | 24 | 687 | ✅ |
-| backend Application.Tests | — | 1185 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 158 | ✅ |
+| shared-lib (services + stores + guards + auth) | 41 | 419 | ✅ |
+| web components | 25 | 697 | ✅ |
+| backend Application.Tests | — | 1184 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 173 | ✅ |
 | backend Infrastructure.Tests | — | 27 | ✅ |
-| E2E (Playwright) | 21 | 93 | ✅ |
+| E2E (Playwright) | 22 | 94 | ✅ |
 
 **Mandate**: Before marking any feature "done", confirm the scan returns 0 gaps and all tests pass. Surface any skipped tests explicitly — do NOT mark complete with silent gaps.
 
@@ -1352,7 +1357,7 @@ provideRouter([
 Known components that navigate and require stub routes:
 | Component | Routes needed |
 |---|---|
-| web `LoginComponent` | `home` |
+| web `LoginComponent` | `home`, `auth/change-password` |
 
 ---
 
@@ -1403,12 +1408,12 @@ The check must return 0 gaps and all test counts must be ≥ baseline.
 **Test commands:**
 ```powershell
 # Frontend (from repo root)
-npx ng test shared-lib --no-watch   # 415 tests
-npx ng test web        --no-watch   # 687 tests
+npx ng test shared-lib --no-watch   # 419 tests
+npx ng test web        --no-watch   # 697 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1370 tests (1185 Application + 158 Integration + 27 Infrastructure)
+dotnet test                          # 1384 tests (1184 Application + 173 Integration + 27 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```
@@ -1470,4 +1475,5 @@ PW_CHANNEL=msedge npm run test:e2e   # use the installed Edge/Chrome when Playwr
 | `tests/e2e/staff/auth.spec.ts` | Login → /home, wrong password, authGuard, logout |
 | `tests/e2e/staff/home.spec.ts` | Greeting, sidebar navigation, leave balance cards |
 | `tests/e2e/staff/my-leave.spec.ts` | Balances, Apply/History tabs, application form validation |
+| `tests/e2e/staff/own-password.spec.ts` | A new person must choose their own password before any page or endpoint opens; wrong current password; changing it from the profile |
 | `tests/e2e/staff/profile.spec.ts` | Profile card, personal details, push toggle, sign-out |

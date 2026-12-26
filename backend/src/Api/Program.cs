@@ -243,6 +243,7 @@ app.UseMiddleware<ExceptionMiddleware>();
 app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
+app.UseMiddleware<OwnPasswordMiddleware>();
 app.UseAuthorization();
 // Hangfire dashboard — development only; not exposed in production builds
 if (app.Environment.IsDevelopment())

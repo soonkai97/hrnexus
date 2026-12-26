@@ -1,4 +1,5 @@
 ﻿using System.Security.Claims;
+using HRNexus.Api.Middleware;
 using HRNexus.Application.Auth.Commands;
 using HRNexus.Application.Staff.Commands;
 using HRNexus.Application.Staff.Queries;
@@ -97,6 +98,18 @@ public class AuthController(IMediator mediator) : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Choose an own password. Ends every other session of this person; this one gets new cookies.</summary>
+    [HttpPost("change-password")]
+    [Authorize]
+    [AllowTemporaryPassword]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordBody body, CancellationToken ct)
+    {
+        var id     = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var result = await mediator.Send(new ChangePasswordCommand(id, body.CurrentPassword, body.NewPassword), ct);
+        SetAuthCookies(result.AccessToken, result.RefreshToken);
+        return Ok(new { user = result.User, expiresIn = result.ExpiresIn });
+    }
+
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordBody body, CancellationToken ct)
     {
@@ -147,4 +160,5 @@ public class AuthController(IMediator mediator) : ControllerBase
 }
 
 public record UpdateProfileBody(string? PhoneNumber);
+public record ChangePasswordBody(string CurrentPassword, string NewPassword);
 public record ForgotPasswordBody(string StaffId);

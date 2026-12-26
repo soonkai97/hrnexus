@@ -51,6 +51,7 @@ public class SalaryEndpointsTests(PostgresFixture fx) : IAsyncLifetime
             staffId, firstName = "Pay", lastName = "Test", email = (string?)null, password = "Test@1234", roles = new[] { employeeRole },
         });
         Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        await fx.HasChosenPasswordAsync(staffId);
         var id = JsonDocument.Parse(await create.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetGuid();
         return (id, staffId);
     }

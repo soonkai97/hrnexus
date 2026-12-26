@@ -1,5 +1,5 @@
 import { request } from '@playwright/test';
-import { ensureRole } from './api';
+import { FIRST_PASSWORD, chooseOwnPassword, ensureRole } from './api';
 
 /**
  * Global setup — runs once before all Playwright tests.
@@ -60,10 +60,16 @@ export default async function globalSetup(): Promise<void> {
           staffId:   STAFF_CREDS.staffId,
           firstName: 'Test',
           lastName:  'Staff',
-          password:  STAFF_CREDS.password,
+          password:  FIRST_PASSWORD,
           roles:     [employeeRoleId],
         },
       });
+
+      if (register.ok()) {
+        const staff = await request.newContext({ baseURL: ADMIN_BASE });
+        await chooseOwnPassword(staff, STAFF_CREDS.staffId, STAFF_CREDS.password);
+        await staff.dispose();
+      }
 
       // 409 = the account already exists from an earlier run — nothing to do.
       if (!register.ok() && register.status() !== 409) {

@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { AuthService, StaffManagementService, StaffDetail, ToastService, PushService, VersionService } from 'shared-lib';
 import { Button } from 'primeng/button';
 import { Card } from 'primeng/card';
@@ -7,7 +8,7 @@ import { Card } from 'primeng/card';
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [FormsModule, Button, Card],
+  imports: [FormsModule, RouterLink, Button, Card],
   templateUrl: './profile.component.html',
   styleUrl: './profile.component.scss',
 })

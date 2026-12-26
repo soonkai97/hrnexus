@@ -39,6 +39,13 @@ describe('authGuard', () => {
     expect(result).toBe(true);
   });
 
+  it('sends someone with a password set by somebody else to choose their own first', () => {
+    (auth as any)._user.set({ ...fakeUser(['BARTENDER']), mustChangePassword: true });
+
+    const result = TestBed.runInInjectionContext(() => authGuard(route, state));
+    expect((result as UrlTree).toString()).toBe('/auth/change-password');
+  });
+
   it('redirects to /auth/login when no user is set', () => {
     const result = TestBed.runInInjectionContext(() => authGuard(route, state));
     expect(result).toBeInstanceOf(UrlTree);

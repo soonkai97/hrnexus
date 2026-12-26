@@ -36,7 +36,7 @@ public class PublicHolidayEndpointsTests(PostgresFixture fx) : IAsyncLifetime
         return client;
     }
 
-    private static async Task<string> HireEmployeeAsync(HttpClient admin)
+    private async Task<string> HireEmployeeAsync(HttpClient admin)
     {
         var jobName = $"PHJOB{Guid.NewGuid():N}"[..12].ToUpperInvariant();
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/staff/roles", new { name = jobName })).StatusCode);
@@ -48,6 +48,7 @@ public class PublicHolidayEndpointsTests(PostgresFixture fx) : IAsyncLifetime
             staffId, firstName = "Holiday", lastName = "Reader", email = (string?)null, password = "Test@1234", roles = new[] { roleId },
         });
         Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        await fx.HasChosenPasswordAsync(staffId);
         return staffId;
     }
 

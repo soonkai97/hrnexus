@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, tap, catchError, throwError } from 'rxjs';
+import { Observable, tap, catchError, switchMap, throwError } from 'rxjs';
 import { AuthResponse, AuthUser, ForgotPasswordResponse, LoginRequest } from '../models';
 import { PermissionService } from '../services/permission.service';
 
@@ -49,6 +49,21 @@ export class AuthService {
 
   updateProfile(phoneNumber: string | null): Observable<void> {
     return this.http.patch<void>('/api/auth/profile', { phoneNumber });
+  }
+
+  /**
+   * Choose an own password. The server ends every other session and gives this one new cookies. An expired access token is
+   * renewed once here, because the interceptor leaves the auth endpoints alone.
+   */
+  changePassword(currentPassword: string, newPassword: string): Observable<AuthResponse> {
+    const send = () =>
+      this.http.post<AuthResponse>('/api/auth/change-password', { currentPassword, newPassword });
+    return send().pipe(
+      catchError((err: HttpErrorResponse) =>
+        err.status === 401 ? this.refreshToken().pipe(switchMap(send)) : throwError(() => err),
+      ),
+      tap((res) => this.storeSession(res)),
+    );
   }
 
   forgotPassword(staffId: string): Observable<ForgotPasswordResponse> {

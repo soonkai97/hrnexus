@@ -1,5 +1,5 @@
 import { test, expect, request as pwRequest } from '@playwright/test';
-import { ensureRole, futureWeekday } from '../shared/api';
+import { chooseOwnPassword, ensureRole, FIRST_PASSWORD, futureWeekday } from '../shared/api';
 import { ADMIN } from '../shared/helpers';
 
 /**
@@ -42,7 +42,7 @@ test.describe('Full workflow — hire → leave → approve', () => {
     const roleId = await ensureRole(admin, roleName);
 
     r = await admin.post('/api/staff', { data: {
-      staffId, firstName: 'Flow', lastName: 'Test', email: null, password,
+      staffId, firstName: 'Flow', lastName: 'Test', email: null, password: FIRST_PASSWORD,
       roles: [roleId],
     } });
     expect(r.ok(), `hire staff (${r.status()})`).toBeTruthy();
@@ -50,8 +50,7 @@ test.describe('Full workflow — hire → leave → approve', () => {
     expect(employeeId).toBeTruthy();
 
     // ── 3. Staff signs in ───────────────────────────────────────────────────────
-    r = await staff.post('/api/auth/login', { data: { staffId, password } });
-    expect(r.ok(), `staff login (${r.status()})`).toBeTruthy();
+    await chooseOwnPassword(staff, staffId, password);
 
     // ── 4. Staff applies for leave (unpaid → no balance/advance constraints) ────
     r = await staff.post('/api/leave', { data: {

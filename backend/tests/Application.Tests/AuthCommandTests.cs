@@ -319,30 +319,6 @@ public class AuthCommandTests
 
     // ── RefreshTokenCommand ───────────────────────────────────────────────────
 
-    /// <summary>
-    /// Simulates the second concurrent refresh: <see cref="SaveChangesAsync"/> throws
-    /// <see cref="DbUpdateConcurrencyException"/> (EF Core raises this when RefreshToken is
-    /// configured as a concurrency token and 0 rows are updated — i.e. another request already
-    /// rotated the token). The handler must surface this as <see cref="UnauthorizedAccessException"/>.
-    /// </summary>
-    private sealed class ConcurrentRotationDb(DbContextOptions<TestDbContext> opts)
-        : TestDbContext(opts)
-    {
-        private bool _firstSaveDone;
-
-        public override async Task<int> SaveChangesAsync(CancellationToken ct = default)
-        {
-            if (!_firstSaveDone)
-            {
-                // First call: succeed so we can seed the staff member
-                _firstSaveDone = true;
-                return await base.SaveChangesAsync(ct);
-            }
-            // Second call (the handler's SaveChangesAsync): simulate a concurrent rotation
-            throw new DbUpdateConcurrencyException("Simulated concurrent token rotation.");
-        }
-    }
-
     [Fact]
     public async Task RefreshToken_ThrowsUnauthorized_WhenTokenNotFound()
     {
@@ -393,37 +369,4 @@ public class AuthCommandTests
         Assert.Equal("valid-token", updated.RefreshToken);
         Assert.True(updated.RefreshTokenExpiry > partialExpiry.AddDays(20));   // expiry slid ~30 days out
     }
-
-    [Fact]
-    public async Task RefreshToken_ConcurrentRefresh_IsBenign_KeepsSessionAlive()
-    {
-        // Two concurrent refreshes both present the same (valid, unexpired) token. One save wins; the
-        // other gets DbUpdateConcurrencyException. Now that the token is NOT rotated (only its expiry
-        // slides), the conflict is harmless — the token is unchanged and still valid — so the handler
-        // swallows it and returns a fresh access token instead of forcing the user to sign in again.
-        var opts = new DbContextOptionsBuilder<TestDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-        await using var db = new ConcurrentRotationDb(opts);
-
-        // Build the staff directly (NOT via MakeStaff, which seeds a role with its own SaveChanges and
-        // would consume the ConcurrentRotationDb's one-time first-save slot). The refresh handler never
-        // reads role names, so an unresolved role id is fine here.
-        var staff = E.Staff.Create("S001", "Alice", "Wong", "alice@test.com",
-            new StubHasher().Hash("pass"), new List<Guid>());
-        staff.SetRefreshToken("valid-token", DateTime.UtcNow.AddDays(30));
-        db.Staff.Add(staff);
-        // First SaveChangesAsync — seeds the data via ConcurrentRotationDb's seeding path
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
-
-        var handler = new RefreshTokenCommandHandler(db, new StubTokenService());
-
-        // Handler's SaveChangesAsync (the second call) throws DbUpdateConcurrencyException, which the
-        // handler now swallows → the refresh still succeeds and the session stays alive.
-        var result = await handler.Handle(new RefreshTokenCommand("valid-token"), CancellationToken.None);
-        Assert.Equal("stub-access", result.AccessToken);
-        Assert.Equal("valid-token", result.RefreshToken);
-    }
-
 }

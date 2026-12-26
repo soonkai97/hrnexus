@@ -1,5 +1,5 @@
 import { test, expect, request as pwRequest, type APIRequestContext } from '@playwright/test';
-import { ensureRole, futureWeekday } from '../shared/api';
+import { chooseOwnPassword, ensureRole, FIRST_PASSWORD, futureWeekday } from '../shared/api';
 import { ADMIN } from '../shared/helpers';
 
 /**
@@ -46,13 +46,16 @@ test.describe.serial('Access follows permissions, not role names', () => {
         firstName: 'Perm',
         lastName: 'Test',
         email: null,
-        password: PASSWORD,
+        password: FIRST_PASSWORD,
         roles: [roleId],
       },
     });
     expect(res.ok(), `hire ${staffId} (${res.status()}): ${await res.text()}`).toBeTruthy();
     const id = (await res.json()).id as string;
     created.push(id);
+    const person = await pwRequest.newContext({ baseURL: API });
+    await chooseOwnPassword(person, staffId, PASSWORD);
+    await person.dispose();
     return id;
   }
 

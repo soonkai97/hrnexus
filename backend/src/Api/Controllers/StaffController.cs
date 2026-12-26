@@ -152,6 +152,9 @@ public class StaffController(IMediator mediator) : ControllerBase
     [Authorize(Policy = AppConstants.Permissions.PolicyPrefix + AppConstants.Permissions.StaffManage)]
     public async Task<IActionResult> ResetPassword(Guid id, [FromBody] ResetPasswordBody body, CancellationToken ct)
     {
+        // Otherwise a borrowed session could take the account over without knowing its password.
+        if (id == CallerId)
+            return BadRequest(new { error = "To change your own password, use Change password on your profile." });
         try
         {
             await mediator.Send(new AdminResetPasswordCommand(id, body.NewPassword), ct);

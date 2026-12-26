@@ -37,7 +37,7 @@ public class LeaveTypesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
         return client;
     }
 
-    private static async Task<string> HireEmployeeAsync(HttpClient admin)
+    private async Task<string> HireEmployeeAsync(HttpClient admin)
     {
         var jobName = $"LTJOB{Guid.NewGuid():N}"[..12].ToUpperInvariant();
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/staff/roles", new { name = jobName })).StatusCode);
@@ -49,6 +49,7 @@ public class LeaveTypesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
             staffId, firstName = "Leave", lastName = "Types", email = (string?)null, password = "Test@1234", roles = new[] { roleId },
         });
         Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        await fx.HasChosenPasswordAsync(staffId);
         return staffId;
     }
 

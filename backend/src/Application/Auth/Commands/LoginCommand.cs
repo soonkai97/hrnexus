@@ -14,7 +14,7 @@ public record LoginCommand(string StaffId, string Password) : IRequest<LoginResu
 
 public record LoginResult(string AccessToken, string RefreshToken, int ExpiresIn, UserDto User);
 
-public record UserDto(Guid Id, string StaffId, string FullName, string? Email, List<string> Roles);
+public record UserDto(Guid Id, string StaffId, string FullName, string? Email, List<string> Roles, bool MustChangePassword);
 
 public class LoginCommandHandler(
     IAppDbContext db, IPasswordHasher hasher, ITokenService tokens, IDateTimeProvider clock)
@@ -92,5 +92,5 @@ public static class UserDtoFactory
 {
     public static UserDto From(HRNexus.Domain.Entities.Staff employee) =>
         new(employee.Id, employee.StaffId, employee.FullName, employee.Email,
-            employee.Roles.ToList());
+            employee.Roles.ToList(), employee.MustChangePassword);
 }

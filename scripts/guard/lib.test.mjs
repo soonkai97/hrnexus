@@ -72,6 +72,9 @@ test('secret scan flags real-looking secrets and skips placeholders and allow-li
   assert.deepEqual(findSecrets('scripts/x.ps1', '@{ staffId = $staffId; password = $password; portal = $portal }'), []);
   assert.notDeepEqual(findSecrets('scripts/x.ps1', "$conn = 'Host=db;Password=SuperSecret99;'"), []);
   assert.deepEqual(findSecrets('docker-compose.yml', 'JWT_SECRET: "${JWT_SECRET:-dev}"'), []);
+  // The API also reads the keys under these names, so a real one written there is just as public.
+  assert.equal(findSecrets('docker-compose.uat.yml', `Jwt__Key: "${'a1B2'.repeat(10)}"`).length, 1);
+  assert.equal(findSecrets('docker-compose.uat.yml', `Pii__Key: ${'a1B2'.repeat(10)}`).length, 1);
   assert.deepEqual(findSecrets('backend/tests/X.cs', 'Password=SuperSecret99;'), []);
   assert.deepEqual(findSecrets('backend/src/X.cs', 'Password=SuperSecret99; // guard:allow-secret test value'), []);
 });

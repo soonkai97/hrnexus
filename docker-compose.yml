@@ -39,6 +39,8 @@ services:
       Pii__Key: "${PII_ENCRYPTION_KEY:-HRNexus_Dev_PII_Key_Change_In_Production_32c}"  # guard:allow-secret local development default only
       # Only read while the database is empty: the HRADMIN password of a new install. Without it the first start stops and says so.
       FirstAdmin__Password: "${FIRST_ADMIN_PASSWORD:-}"
+      # The API refuses to start with the public defaults above. This lets the encryption key through, for a local database that was made with it.
+      Security__AllowPublicEncryptionKey: "${ALLOW_PUBLIC_ENCRYPTION_KEY:-false}"
       Cors__AllowedOrigins__0: "http://${DOMAIN:-localhost}"
       Cors__AllowedOrigins__1: "https://${DOMAIN:-localhost}"
       # Override connection string so the API reaches postgres by service name

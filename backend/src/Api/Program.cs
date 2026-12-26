@@ -10,6 +10,7 @@ using HRNexus.Api.Middleware;
 using HRNexus.Api.ModelBinders;
 using HRNexus.Application.Auth.Commands;
 using HRNexus.Infrastructure;
+using HRNexus.Infrastructure.Auth;
 using HRNexus.Infrastructure.Hubs;
 using HRNexus.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
@@ -44,30 +45,29 @@ builder.Host.UseSerilog();
 // Required so HttpContextEnricher (and its AsyncLocal-backed accessor) sees the per-request context.
 builder.Services.AddHttpContextAccessor();
 
-// ── JWT signing-key safety check ──────────────────────────────────────────────
-// A missing key can't sign tokens (fatal). The dev-default or a short key allows token forgery, so
-// surface it LOUDLY at startup (also lands in Seq). Not a hard throw: the zero-config local Docker
-// stack runs as Production with the compose default, and we must not break it — but in real prod the
-// env MUST set a strong unique JWT_SECRET (see the .env section in CLAUDE.md).
+// ── Signing and encryption keys ───────────────────────────────────────────────
+// The repository is public, so a key from its files is no secret: with that signing key anyone can write an administrator's
+// token. Outside Development the API does not start with one. Only the encryption key can be let through, because a database
+// already encrypted with a public key cannot be read with another; the signing key can always be replaced, so it never is.
 {
-    const string DevDefaultJwtKey = "HRNexus_Dev_Secret_Change_In_Production_Min32Chars";
-    var jwtKey = builder.Configuration["Jwt:Key"];
-    if (string.IsNullOrWhiteSpace(jwtKey))
-        throw new InvalidOperationException("Jwt:Key is not configured — set JWT_SECRET in the environment.");
-    if (jwtKey == DevDefaultJwtKey || jwtKey.Length < 32)
-        Log.Error("SECURITY: Jwt:Key is the dev default or shorter than 32 chars — tokens are forgeable. " +
-                  "Set a strong unique JWT_SECRET in the environment before exposing this instance.");
+    var isDevelopment = builder.Environment.IsDevelopment();
+    void RequireOwnKey(string setting, string variable, bool allowed, string advice)
+    {
+        var name = $"{variable} ({setting.Replace(":", "__")} when the API runs without Docker)";
+        var key = builder.Configuration[setting];
+        if (string.IsNullOrWhiteSpace(key))
+            throw new InvalidOperationException($"{name} is not set. {advice}");
+        if (!KeySafety.IsUnsafe(key)) return;
+        var problem = $"SECURITY: {name} is shorter than {KeySafety.MinLength} characters or is a key published with the source code. {advice}";
+        if (!allowed) throw new InvalidOperationException(problem);
+        Log.Error("{Problem} Started anyway because that is allowed here; never expose this instance.", problem);
+    }
 
-    // PII-at-rest encryption key. Like the JWT key, the local stack falls back to a compose default;
-    // real prod MUST set a strong unique PII_ENCRYPTION_KEY (and must NOT change it once data is
-    // encrypted, or that data becomes unreadable).
-    const string DevDefaultPiiKey = "HRNexus_Dev_PII_Key_Change_In_Production_32c";
-    var piiKey = builder.Configuration["Pii:Key"];
-    if (string.IsNullOrWhiteSpace(piiKey))
-        throw new InvalidOperationException("Pii:Key is not configured — set PII_ENCRYPTION_KEY in the environment.");
-    if (piiKey == DevDefaultPiiKey || piiKey.Length < 32)
-        Log.Error("SECURITY: Pii:Key is the dev default or shorter than 32 chars — encrypted PII is weakly protected. " +
-                  "Set a strong unique PII_ENCRYPTION_KEY in the environment before exposing this instance.");
+    RequireOwnKey("Jwt:Key", "JWT_SECRET", isDevelopment, "Generate one with: openssl rand -hex 32. Changing it only signs everyone out.");
+    RequireOwnKey("Pii:Key", "PII_ENCRYPTION_KEY", isDevelopment || builder.Configuration.GetValue<bool>("Security:AllowPublicEncryptionKey"),
+        "For a NEW database generate one with: openssl rand -hex 32. A database that already has data was encrypted with the current key: " +
+        "do not replace it, the data becomes unreadable. To keep using such a database on your own computer set ALLOW_PUBLIC_ENCRYPTION_KEY=true " +
+        "(Security__AllowPublicEncryptionKey).");
 }
 
 // ── Services ──────────────────────────────────────────────────────────────────
@@ -198,6 +198,9 @@ await using (var scope = app.Services.CreateAsyncScope())
     var db     = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     var hasher = scope.ServiceProvider.GetRequiredService<HRNexus.Application.Common.Interfaces.IPasswordHasher>();
     await db.Database.MigrateAsync();
+    // Before anything is written: a second key would leave the database half in one key and half in the other.
+    await HRNexus.Infrastructure.Persistence.EncryptionKeyCheck.EnsureItReadsTheDatabaseAsync(
+        db, scope.ServiceProvider.GetRequiredService<HRNexus.Application.Common.Interfaces.IFieldEncryptor>());
     await HRNexus.Infrastructure.Persistence.SeedData.SeedDemoUsersAsync(db, hasher, builder.Configuration["FirstAdmin:Password"]);
     // Encrypt any pre-existing plaintext PII left over from before field encryption (idempotent).
     await HRNexus.Infrastructure.Persistence.PiiBackfill.EncryptExistingAsync(db);

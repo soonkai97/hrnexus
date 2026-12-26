@@ -543,6 +543,11 @@ run the base `docker-compose.yml` with the variables in `.env.example` (never co
 `./deploy.sh`, and recreate a deploy workflow as described in `docs/process/git-workflow.md`.
 Production keys (`JWT_SECRET`, `FIRST_ADMIN_PASSWORD` for the first start, `PII_ENCRYPTION_KEY`, database password, VAPID keys) come from the server
 environment only. **Never change `PII_ENCRYPTION_KEY` once data is encrypted.**
+The API **does not start** with a missing or short key, or a default or placeholder published in this repository (`KeySafety`: anything containing
+`change_me`, `change_in_production` or `replace-this`). Development is exempt; elsewhere only the encryption key can be let through, with
+`ALLOW_PUBLIC_ENCRYPTION_KEY=true`, for a local database that was made with the public one. It also stops when the encryption key cannot read what
+the database already holds (`EncryptionKeyCheck`), before writing any data. A placeholder key in `docker-compose.yml`, `.env.example` or
+`appsettings.json` must contain one of those markers (`KeySafetyTests`).
 
 ---
 
@@ -1279,8 +1284,8 @@ dotnet test
 | shared-lib (services + stores + guards + auth) | 41 | 415 | ✅ |
 | web components | 24 | 685 | ✅ |
 | backend Application.Tests | — | 1185 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 124 | ✅ |
-| backend Infrastructure.Tests | — | 18 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 137 | ✅ |
+| backend Infrastructure.Tests | — | 27 | ✅ |
 | E2E (Playwright) | 20 | 89 | ✅ |
 
 **Mandate**: Before marking any feature "done", confirm the scan returns 0 gaps and all tests pass. Surface any skipped tests explicitly — do NOT mark complete with silent gaps.
@@ -1395,7 +1400,7 @@ npx ng test web        --no-watch   # 685 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1327 tests (1185 Application + 124 Integration + 18 Infrastructure)
+dotnet test                          # 1349 tests (1185 Application + 137 Integration + 27 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```

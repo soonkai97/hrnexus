@@ -31,8 +31,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Choose a throw-away administrator password
-        run: echo "FIRST_ADMIN_PASSWORD=ci-$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+      - name: Choose a throw-away administrator password and keys
+        run: |
+          {
+            echo "FIRST_ADMIN_PASSWORD=ci-$(openssl rand -hex 16)"
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "PII_ENCRYPTION_KEY=$(openssl rand -hex 32)"
+          } >> "$GITHUB_ENV"
 
       - name: Start the docker compose stack
         run: docker compose up -d --build --wait

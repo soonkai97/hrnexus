@@ -1,5 +1,6 @@
 using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Application.Permissions;
 using HRNexus.Application.Permissions.Commands;
 using HRNexus.Domain.Constants;
 using MediatR;
@@ -15,7 +16,7 @@ namespace HRNexus.Application.Staff.Commands;
 public record BulkAssignRolesCommand(List<Guid> StaffIds, List<Guid> Roles) : IRequest<int>;
 public record BulkDeactivateStaffCommand(List<Guid> StaffIds) : IRequest<int>;
 
-public class BulkAssignRolesCommandHandler(IAppDbContext db, IAuditService audit)
+public class BulkAssignRolesCommandHandler(IAppDbContext db, IAuditService audit, IAccessCeiling ceiling, IPermissionResolver resolver)
     : IRequestHandler<BulkAssignRolesCommand, int>
 {
     public async Task<int> Handle(BulkAssignRolesCommand req, CancellationToken ct)
@@ -25,23 +26,28 @@ public class BulkAssignRolesCommandHandler(IAppDbContext db, IAuditService audit
             throw new ArgumentException("Cannot bulk-update more than 100 staff at once.");
 
         var roles = req.Roles.Where(r => r != Guid.Empty).Distinct().ToList();
-        var validCount = await db.Roles.CountAsync(r => roles.Contains(r.Id), ct);
-        if (validCount != roles.Count)
+        var names = await db.Roles.Where(r => roles.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+        if (names.Count != roles.Count)
             throw new ArgumentException("One or more selected roles no longer exist.");
 
+        await ceiling.EnsureMayChangeRolesAsync(roles, ct);
         var staff = await db.Staff.Where(s => req.StaffIds.Contains(s.Id)).ToListAsync(ct);
-        foreach (var emp in staff)
+        var gaining = staff.Select(e => (Person: e, New: roles.Except(e.RoleIds).ToList())).Where(g => g.New.Count > 0).ToList();
+        foreach (var (emp, _) in gaining) ceiling.EnsureNotSelf(emp.Id);
+
+        foreach (var (emp, added) in gaining)
         {
-            emp.AddRoles(roles);
+            emp.AddRoles(added);
             await audit.LogAsync("Staff", emp.Id.ToString(), "BulkAssignRoles",
-                null, "Admin", $"+{roles.Count} role(s)", ct);
+                null, "Admin", AccessChange.Describe(added.Select(r => names[r]), []), ct);
+            resolver.Invalidate(emp.Id);
         }
         await db.SaveChangesAsync(ct);
         return staff.Count;
     }
 }
 
-public class BulkDeactivateStaffCommandHandler(IAppDbContext db, IAuditService audit)
+public class BulkDeactivateStaffCommandHandler(IAppDbContext db, IAuditService audit, IAccessCeiling ceiling, IPermissionResolver resolver)
     : IRequestHandler<BulkDeactivateStaffCommand, int>
 {
     public async Task<int> Handle(BulkDeactivateStaffCommand req, CancellationToken ct)
@@ -62,6 +68,8 @@ public class BulkDeactivateStaffCommandHandler(IAppDbContext db, IAuditService a
         var staff = await db.Staff.Where(s => req.StaffIds.Contains(s.Id) && s.IsActive).ToListAsync(ct);
         if (staff.Count == 0) return;
 
+        foreach (var emp in staff) await ceiling.EnsureMayControlAsync(emp.Id, ct);
+
         // Whole-selection last-admin guard: if EVERY active user who can manage roles and permissions is in this batch,
         // deactivating them all would lock everyone out. The per-row guard can't see this — it would
         // pass each one because the others are still committed-active until the single SaveChanges.
@@ -81,6 +89,7 @@ public class BulkDeactivateStaffCommandHandler(IAppDbContext db, IAuditService a
         {
             emp.Deactivate();
             await audit.LogAsync("Staff", emp.Id.ToString(), "BulkDeactivate", null, "Admin", null, ct);
+            resolver.Invalidate(emp.Id);
             deactivated();
         }
         await db.SaveChangesAsync(ct);

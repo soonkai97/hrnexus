@@ -34,12 +34,12 @@ public class PermissionsController(IMediator mediator) : ControllerBase
     }
 
     [HttpGet("users/{employeeId:guid}")]
-    [Authorize(Policy = "perm:staff.manage")]
+    [Authorize(Policy = "perm:roles.manage")]
     public async Task<IActionResult> GetUser(Guid employeeId, CancellationToken ct)
         => Ok(await mediator.Send(new GetStaffOverridesQuery(employeeId), ct));
 
     [HttpPut("users/{employeeId:guid}")]
-    [Authorize(Policy = "perm:staff.manage")]
+    [Authorize(Policy = "perm:roles.manage")]
     public async Task<IActionResult> SetUser(Guid employeeId, [FromBody] SetStaffOverridesBody body, CancellationToken ct)
     {
         await mediator.Send(new SetStaffOverridesCommand(employeeId, body.Overrides ?? []), ct);

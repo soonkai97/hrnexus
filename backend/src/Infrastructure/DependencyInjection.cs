@@ -57,6 +57,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
+        services.AddScoped<IAccessCeiling, HRNexus.Application.Permissions.AccessCeiling>();
 
         // SignalR
         services.AddSignalR();

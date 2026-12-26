@@ -34,7 +34,7 @@ public class StaffDeleteReportsToTests
         var worker = await AddAsync(db, "WRK1", manager.Id);
         var otherWorker = await AddAsync(db, "WRK2", ceo.Id);
 
-        await new DeleteStaffCommandHandler(db).Handle(new DeleteStaffCommand(manager.Id), CancellationToken.None);
+        await new DeleteStaffCommandHandler(db, new NoCeiling(), new RecordingAudit(), new NoResolver()).Handle(new DeleteStaffCommand(manager.Id), CancellationToken.None);
 
         Assert.Null((await db.Staff.FindAsync(worker.Id))!.ReportsToId);
         Assert.Equal(ceo.Id, (await db.Staff.FindAsync(otherWorker.Id))!.ReportsToId);

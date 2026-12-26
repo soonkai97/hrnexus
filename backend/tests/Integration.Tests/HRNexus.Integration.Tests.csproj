@@ -21,4 +21,9 @@
     <ProjectReference Include="..\..\src\Infrastructure\HRNexus.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Domain\HRNexus.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- One set of stand-ins for "who may do it" in both test projects. -->
+    <Compile Include="..\Application.Tests\Infrastructure\NoCeiling.cs" Link="NoCeiling.cs" />
+  </ItemGroup>
+
 </Project>

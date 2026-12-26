@@ -8,7 +8,7 @@ namespace HRNexus.Application.Staff.Commands;
 
 public record DeleteStaffCommand(Guid Id) : IRequest;
 
-public class DeleteStaffCommandHandler(IAppDbContext db)
+public class DeleteStaffCommandHandler(IAppDbContext db, IAccessCeiling ceiling, IAuditService audit, IPermissionResolver resolver)
     : IRequestHandler<DeleteStaffCommand>
 {
     public Task Handle(DeleteStaffCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
@@ -17,6 +17,8 @@ public class DeleteStaffCommandHandler(IAppDbContext db)
     {
         var staff = await db.Staff.FindAsync([req.Id], ct)
             ?? throw new KeyNotFoundException($"Staff {req.Id} not found.");
+
+        await ceiling.EnsureMayControlAsync(req.Id, ct);
 
         // Pay history is a payroll record kept for the retention period; deleting would also remove their leave and cash
         // advances, which a run and its repayments depend on. Deactivate them instead.
@@ -45,6 +47,8 @@ public class DeleteStaffCommandHandler(IAppDbContext db)
             report.SetReportsTo(null);
 
         db.Staff.Remove(staff);
+        await audit.LogAsync("Staff", req.Id.ToString(), "Deleted", null, "Admin", $"StaffId={staff.StaffId}", ct);   // saves the change too
         await db.SaveChangesAsync(ct);
+        resolver.Invalidate(req.Id);
     }
 }

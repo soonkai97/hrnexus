@@ -20,6 +20,7 @@ No code compares a role's name to a constant. The names `SUPERADMIN` and `MANAGE
 - **Lock-out protection is by permission:** the last active holder of `roles.manage` cannot be deactivated or deleted.
 - **The first administrator role** is the one role flagged `IsSystem`, found by the flag. On a fresh install it is created as `ADMINISTRATOR`. It always holds every permission (granted at each start, and its permissions cannot be edited), cannot be deleted, and can be renamed.
 - **The first-run account** (`HRADMIN`) is created only in an empty database, with the password the installer sets in `FIRST_ADMIN_PASSWORD` (no default since 26 Dec 2026), so deleting or renaming it never brings it back.
+- **Nobody gives or takes away access they do not hold, and nobody changes their own** (added 26 Dec 2026, Phase 9 step 9-0). Before that, `staff.manage` could reach any permission: by a per-person grant, by assigning the administrator role, or by resetting an administrator's password. Per-person permissions now need `roles.manage`. An account with more access than yours cannot be reset, renamed, switched on or off, or deleted by you. Taking away is held to the same rule because a permission nobody holds could never be given back, and because a person stripped of their access could then have their password reset. Each change is audited.
 - The access token carries no role claim; the frontend has no role tier.
 - A migration renames `SUPERADMIN` to `ADMINISTRATOR` (or folds it into an existing `ADMINISTRATOR`, so nobody loses access) and makes `MANAGER` an ordinary role.
 
@@ -27,6 +28,10 @@ No code compares a role's name to a constant. The names `SUPERADMIN` and `MANAGE
 
 - A person's access is explained by one thing: the permissions their roles and overrides grant. A new company can name its roles anything.
 - On an existing install, `MANAGER` is an ordinary role: it keeps its members and permissions but no longer receives every new catalog permission automatically; a new permission must be granted to it on the roles page. Only the first administrator role is granted new permissions automatically.
+- **Keep two people in the administrator role.** One administrator who forgets their password cannot be helped by anyone with less access, and the app has no other way back in.
+- HR without a permission cannot switch off or reset someone who has it (for example a manager who approves leave): give HR that permission or ask an administrator.
+- Known gaps: whoever sets a password knows it, because people cannot change their own yet, so access given later is also theirs; and someone with `staff.manage` and `payroll.signoff` can make a second account they control somebody's manager.
+- An installation with one administrator cannot adjust that person's own extra permissions; it needs a second person with `roles.manage`. Someone who holds every permission can still open a second account with every permission: the rule stops people gaining access, not an administrator misusing it. The audit log shows it.
 - Deleting the seeded administrator is possible once another active person holds `roles.manage`; deleting the last one is refused.
 - Notices can reach more people than before (everyone holding the key) and fewer (nobody named MANAGER without the key).
 

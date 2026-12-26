@@ -41,7 +41,7 @@ public class BulkCommandTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        await new BulkAssignRolesCommandHandler(db, new NullAudit()).Handle(
+        await new BulkAssignRolesCommandHandler(db, new NullAudit(), new NoCeiling(), new NoResolver()).Handle(
             new BulkAssignRolesCommand([a.Id], [roleIds["WAITRESS"]]), CancellationToken.None);
 
         // r.Role is the Role navigation; its Name is the uppercase-normalised role name.
@@ -62,7 +62,7 @@ public class BulkCommandTests
         db.ChangeTracker.Clear();
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            new BulkAssignRolesCommandHandler(db, new NullAudit()).Handle(
+            new BulkAssignRolesCommandHandler(db, new NullAudit(), new NoCeiling(), new NoResolver()).Handle(
                 new BulkAssignRolesCommand([a.Id], [Guid.NewGuid()]), CancellationToken.None));
     }
 
@@ -95,7 +95,7 @@ public class BulkCommandTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var n = await new BulkDeactivateStaffCommandHandler(db, new NullAudit()).Handle(
+        var n = await new BulkDeactivateStaffCommandHandler(db, new NullAudit(), new NoCeiling(), new NoResolver()).Handle(
             new BulkDeactivateStaffCommand([a.Id, b.Id]), CancellationToken.None);
 
         Assert.Equal(2, n);
@@ -111,7 +111,7 @@ public class BulkCommandTests
 
         // Selecting BOTH admins would leave zero — must be refused.
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            new BulkDeactivateStaffCommandHandler(db, new NullAudit()).Handle(
+            new BulkDeactivateStaffCommandHandler(db, new NullAudit(), new NoCeiling(), new NoResolver()).Handle(
                 new BulkDeactivateStaffCommand(admins.Select(a => a.Id).ToList()), CancellationToken.None));
 
         Assert.Equal(2, await db.Staff.CountAsync(s => s.IsActive));   // untouched
@@ -124,7 +124,7 @@ public class BulkCommandTests
         var admins = await SeedAdminsAsync(db, 2);
 
         // Deactivating only ONE of the two admins leaves one active → allowed.
-        var n = await new BulkDeactivateStaffCommandHandler(db, new NullAudit()).Handle(
+        var n = await new BulkDeactivateStaffCommandHandler(db, new NullAudit(), new NoCeiling(), new NoResolver()).Handle(
             new BulkDeactivateStaffCommand([admins[0].Id]), CancellationToken.None);
 
         Assert.Equal(1, n);

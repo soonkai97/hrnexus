@@ -1,5 +1,6 @@
 ﻿using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Application.Permissions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,7 +18,7 @@ public record RegisterStaffCommand(
     string?       PassportNo    = null,
     DateTime?     DateOfBirth   = null) : IRequest<Guid>;
 
-public class RegisterStaffCommandHandler(IAppDbContext db, IPasswordHasher hasher, IAuditService audit)
+public class RegisterStaffCommandHandler(IAppDbContext db, IPasswordHasher hasher, IAuditService audit, IAccessCeiling ceiling)
     : IRequestHandler<RegisterStaffCommand, Guid>
 {
     public async Task<Guid> Handle(RegisterStaffCommand req, CancellationToken ct)
@@ -38,14 +39,20 @@ public class RegisterStaffCommandHandler(IAppDbContext db, IPasswordHasher hashe
         if (idTaken)
             throw new InvalidOperationException($"Staff ID '{normalizedId}' is already in use.");
 
+        await ceiling.EnsureMayChangeRolesAsync(req.Roles, ct);
+
         var employee = HRNexus.Domain.Entities.Staff.Create(normalizedId, req.FirstName, req.LastName, req.Email,
             hasher.Hash(req.Password), req.Roles,
             PhoneNormalizer.Normalize(req.PhoneNumber),
             req.IcNo, req.PassportNo, req.DateOfBirth);
 
         db.Staff.Add(employee);
+        var roleNames = await db.Roles.Where(r => req.Roles.Contains(r.Id)).Select(r => r.Name).ToListAsync(ct);
         try
         {
+            // Saved together with the account itself.
+            await audit.LogAsync("Staff", employee.Id.ToString(), "Created", null, "Admin",
+                $"StaffId={normalizedId} {AccessChange.Describe(roleNames, [])}".TrimEnd(), ct);
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException)
@@ -55,8 +62,6 @@ public class RegisterStaffCommandHandler(IAppDbContext db, IPasswordHasher hashe
             // unique constraint.)
             throw new InvalidOperationException($"Staff ID '{normalizedId}' is already in use.");
         }
-        await audit.LogAsync("Staff", employee.Id.ToString(), "Created",
-            null, "Admin", $"StaffId={normalizedId}", ct);
         return employee.Id;
     }
 }

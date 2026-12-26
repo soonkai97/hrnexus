@@ -35,10 +35,16 @@ public class ForgotPasswordCommandHandler(
         if (recentRequest)
             throw new InvalidOperationException("A password reset was already requested recently. Please wait a few minutes before trying again.");
 
-        // Tell everyone who can reset passwords (staff.manage), never the person asking.
-        var resetters = (await PermissionHolders.GetIdsAsync(db, AppConstants.Permissions.StaffManage, ct))
+        // Tell everyone who can reset this password (staff.manage, and no less access than the person asking), never the person asking.
+        // When nobody can, tell all of them, so the request is not lost.
+        var managers = (await PermissionHolders.GetIdsAsync(db, AppConstants.Permissions.StaffManage, ct))
             .Where(id => id != emp.Id)
             .ToList();
+        var needed    = await AccessCeiling.HeldAsync(db, emp.Id, ct);
+        var resetters = new List<Guid>();
+        foreach (var id in managers)
+            if ((await AccessCeiling.HeldAsync(db, id, ct)).IsSupersetOf(needed)) resetters.Add(id);
+        if (resetters.Count == 0) resetters = managers;
 
         var title   = "🔐 Password Reset Request";
         var message = $"{emp.FullName} ({emp.StaffId}) has requested a password reset. " +

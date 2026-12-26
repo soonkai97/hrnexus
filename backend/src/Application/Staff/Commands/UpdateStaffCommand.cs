@@ -1,5 +1,6 @@
 ﻿using HRNexus.Application.Common;
 using HRNexus.Application.Common.Interfaces;
+using HRNexus.Application.Permissions;
 using HRNexus.Application.Permissions.Commands;
 using HRNexus.Domain.Constants;
 using MediatR;
@@ -19,7 +20,7 @@ public record UpdateStaffCommand(
     string?       PassportNo    = null,
     DateTime?     DateOfBirth   = null) : IRequest;
 
-public class UpdateStaffCommandHandler(IAppDbContext db, IAuditService audit) : IRequestHandler<UpdateStaffCommand>
+public class UpdateStaffCommandHandler(IAppDbContext db, IAuditService audit, IAccessCeiling ceiling, IPermissionResolver resolver) : IRequestHandler<UpdateStaffCommand>
 {
     public Task Handle(UpdateStaffCommand req, CancellationToken ct) => StaffRowRetry.RunAsync(db, () => SaveAsync(req, ct));
 
@@ -37,6 +38,20 @@ public class UpdateStaffCommandHandler(IAppDbContext db, IAuditService audit) : 
             e => e.StaffId == normalizedId && e.Id != req.Id, ct);
         if (idTaken)
             throw new InvalidOperationException($"Staff ID '{normalizedId}' is already in use.");
+
+        // The staff ID is the name they sign in with: renaming it locks them out, or passes it to another account.
+        if (normalizedId != emp.StaffId) await ceiling.EnsureMayControlAsync(req.Id, ct);
+
+        var addedRoles   = req.Roles.Where(r => r != Guid.Empty).Except(emp.RoleIds).ToList();
+        var removedRoles = emp.RoleIds.Except(req.Roles).ToList();
+        var rolesChange  = "";
+        if (addedRoles.Count + removedRoles.Count > 0)
+        {
+            ceiling.EnsureNotSelf(req.Id);
+            await ceiling.EnsureMayChangeRolesAsync([.. addedRoles, .. removedRoles], ct);
+            var names = await db.Roles.Where(r => addedRoles.Contains(r.Id) || removedRoles.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+            rolesChange = AccessChange.Describe(addedRoles.Where(names.ContainsKey).Select(r => names[r]), removedRoles.Where(names.ContainsKey).Select(r => names[r]));
+        }
 
         // Lockout guard: if this role change strips the user's role-management access and they're the last
         // active admin, reject — otherwise nobody could sign in to undo it. A grant/revoke override on
@@ -69,7 +84,12 @@ public class UpdateStaffCommandHandler(IAppDbContext db, IAuditService audit) : 
         emp.UpdateDetails(normalizedId, req.FirstName, req.LastName, req.Email, req.Roles,
             PhoneNormalizer.Normalize(req.PhoneNumber),
             req.IcNo, req.PassportNo, req.DateOfBirth);
-        try { await db.SaveChangesAsync(ct); }
+        try
+        {
+            // Saved together with the change itself.
+            if (rolesChange.Length > 0) await audit.LogAsync("Staff", req.Id.ToString(), "RolesChanged", null, "Admin", rolesChange, ct);
+            await db.SaveChangesAsync(ct);
+        }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
         {
             // Unique constraint race: another request claimed the same StaffId or Email
@@ -79,6 +99,7 @@ public class UpdateStaffCommandHandler(IAppDbContext db, IAuditService audit) : 
                 throw new InvalidOperationException($"Staff ID '{normalizedId}' is already in use.");
             throw new InvalidOperationException($"Email '{req.Email}' is already in use.");
         }
+        if (rolesChange.Length > 0) resolver.Invalidate(req.Id);
         await audit.LogAsync("Staff", req.Id.ToString(), "Updated",
             null, "Admin", $"StaffId={normalizedId}", ct);
     }

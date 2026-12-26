@@ -50,19 +50,19 @@ public class StaffCommandTests
             dateOfBirth: new DateTime(1990, 1, 1));
 
     private static RegisterStaffCommandHandler RegisterHandler(IAppDbContext db) =>
-        new(db, new StubHasher(), new NullAuditService());
+        new(db, new StubHasher(), new NullAuditService(), new NoCeiling());
 
     private static UpdateStaffCommandHandler UpdateHandler(IAppDbContext db) =>
-        new(db, new NullAuditService());
+        new(db, new NullAuditService(), new NoCeiling(), new NoResolver());
 
     private static DeleteStaffCommandHandler DeleteHandler(IAppDbContext db) =>
-        new(db);
+        new(db, new NoCeiling(), new RecordingAudit(), new NoResolver());
 
     private static ActivateStaffCommandHandler ActivateHandler(IAppDbContext db) =>
-        new(db);
+        new(db, new NoCeiling(), new RecordingAudit(), new NoResolver());
 
     private static DeactivateStaffCommandHandler DeactivateHandler(IAppDbContext db) =>
-        new(db);
+        new(db, new NoCeiling(), new RecordingAudit(), new NoResolver());
 
     // ── RegisterStaffCommand ──────────────────────────────────────────────────
 

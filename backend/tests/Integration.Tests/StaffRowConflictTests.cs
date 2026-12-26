@@ -4,6 +4,7 @@ using HRNexus.Application.Common.Interfaces;
 using HRNexus.Application.Payroll.Commands;
 using HRNexus.Application.Payroll.Commands.Run;
 using HRNexus.Application.Staff.Commands;
+using HRNexus.Application.Tests.Infrastructure;
 using HRNexus.Domain.Constants;
 using HRNexus.Infrastructure.Auth;
 using HRNexus.Infrastructure.Persistence;
@@ -42,12 +43,6 @@ public class StaffRowConflictTests(PostgresFixture fx)
             }
             return result;
         }
-    }
-
-    private sealed class NoUser : ICurrentUserService
-    {
-        public Guid? UserId => null;
-        public string? UserName => "Test";
     }
 
     private sealed class Tokens : ITokenService
@@ -115,12 +110,12 @@ public class StaffRowConflictTests(PostgresFixture fx)
 
         switch (command)
         {
-            case "reset": await new AdminResetPasswordCommandHandler(db, Hasher).Handle(new(id, "Changed@123"), ct); break;
-            case "deactivate": await new DeactivateStaffCommandHandler(db).Handle(new(id), ct); break;
-            case "activate": await new ActivateStaffCommandHandler(db).Handle(new(id), ct); break;
-            case "bulk-deactivate": Assert.Equal(1, await new BulkDeactivateStaffCommandHandler(db, audit).Handle(new([id]), ct)); break;
+            case "reset": await new AdminResetPasswordCommandHandler(db, Hasher, new NoCeiling(), audit).Handle(new(id, "Changed@123"), ct); break;
+            case "deactivate": await new DeactivateStaffCommandHandler(db, new NoCeiling(), audit, new NoResolver()).Handle(new(id), ct); break;
+            case "activate": await new ActivateStaffCommandHandler(db, new NoCeiling(), audit, new NoResolver()).Handle(new(id), ct); break;
+            case "bulk-deactivate": Assert.Equal(1, await new BulkDeactivateStaffCommandHandler(db, audit, new NoCeiling(), new NoResolver()).Handle(new([id]), ct)); break;
             case "update":
-                await new UpdateStaffCommandHandler(db, audit).Handle(
+                await new UpdateStaffCommandHandler(db, audit, new NoCeiling(), new NoResolver()).Handle(
                     new(id, seeded.StaffId, "Renamed", "Conflict", seeded.Email, seeded.RoleEntries.Select(r => r.RoleId).ToList(), null), ct);
                 break;
             case "profile": await new UpdateProfileCommandHandler(db).Handle(new(id, "0123456789"), ct); break;
@@ -129,7 +124,7 @@ public class StaffRowConflictTests(PostgresFixture fx)
                 await new SetEmploymentDetailsCommandHandler(db, audit).Handle(
                     new(id, AppConstants.Payroll.PermanentResident, new DateOnly(2026, 1, 5), null, new PayrollActor(id, "Test")), ct);
                 break;
-            case "delete": await new DeleteStaffCommandHandler(db).Handle(new(id), ct); break;
+            case "delete": await new DeleteStaffCommandHandler(db, new NoCeiling(), audit, new NoResolver()).Handle(new(id), ct); break;
             case "logout": await new LogoutCommandHandler(db).Handle(new(token), ct); break;
         }
 
@@ -167,7 +162,7 @@ public class StaffRowConflictTests(PostgresFixture fx)
             foreach (var id in left) await WrongPasswordAsync(id);
         }, save: 2));
 
-        var count = await new BulkDeactivateStaffCommandHandler(db, new AuditService(db, new NoUser())).Handle(new(ids), CancellationToken.None);
+        var count = await new BulkDeactivateStaffCommandHandler(db, new AuditService(db, new NoUser()), new NoCeiling(), new NoResolver()).Handle(new(ids), CancellationToken.None);
 
         Assert.Equal(1, doneBefore);
         Assert.Equal(3, count);

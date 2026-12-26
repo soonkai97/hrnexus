@@ -77,6 +77,9 @@ updates:
     directory: /
     schedule: { interval: monthly }
     commit-message: { prefix: "build(deps)" }
+    groups:
+      # Together: codeql-action/init and /analyze must be the same version, so one without the other always fails.
+      actions: { patterns: ["*"] }
   - package-ecosystem: docker
     directories: ["/backend", "/nginx"]
     schedule: { interval: monthly }

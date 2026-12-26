@@ -32,6 +32,7 @@
             ],
             "styles": [
               "primeicons/primeicons.css",
+              "@fontsource-variable/inter/wght.css",
               "node_modules/bootstrap/dist/css/bootstrap-grid.min.css",
               "node_modules/bootstrap/dist/css/bootstrap-utilities.min.css",
               "projects/web/src/styles.scss"

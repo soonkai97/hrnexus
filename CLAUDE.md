@@ -625,7 +625,8 @@ the rolling file + console logging still work.
 ### Security headers
 Set at the **nginx edge** for all responses (incl. the SPA HTML): `X-Content-Type-Options`,
 `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy` (see `nginx/nginx.conf`).
-Do **not** duplicate these at the API — doing so produces invalid doubled header values. The CSP is
+No nginx `location` may have its own `add_header` (it would drop all the others): per-file values (CSP, `Cache-Control`) come from the two `map`s.
+The font (Inter) is served by the app; no page contacts another site (`security-headers.spec.ts`). Do **not** duplicate these at the API — doing so produces invalid doubled header values. The CSP is
 **enforced** (not report-only); `inlineCritical:false` keeps `script-src 'self'` strict.
 
 ### Auth & data-protection hardening
@@ -1286,7 +1287,7 @@ dotnet test
 | backend Application.Tests | — | 1185 | ✅ |
 | backend Integration.Tests (Testcontainers) | — | 138 | ✅ |
 | backend Infrastructure.Tests | — | 27 | ✅ |
-| E2E (Playwright) | 20 | 89 | ✅ |
+| E2E (Playwright) | 21 | 93 | ✅ |
 
 **Mandate**: Before marking any feature "done", confirm the scan returns 0 gaps and all tests pass. Surface any skipped tests explicitly — do NOT mark complete with silent gaps.
 
@@ -1458,6 +1459,7 @@ PW_CHANNEL=msedge npm run test:e2e   # use the installed Edge/Chrome when Playwr
 | `tests/e2e/admin/workflow.spec.ts` | Hire staff, staff applies for leave, admin approves, read models reflect it |
 | `tests/e2e/admin/payroll-run.spec.ts` | Payroll run: start a month, edit a person, recalculate, cards view, delete the draft; second open month refused with the reason; pay items, reports-to and cash advance schedule; a manager sees My team's pay only, payroll endpoints 403 |
 | `tests/e2e/admin/payslips.spec.ts` | Payslips: employee has My Payslips (empty until a month is locked) and no register; register 403 and unknown id 404 for an employee; administrator opens the register |
+| `tests/e2e/admin/security-headers.spec.ts` | Security headers on every kind of response, exact CSP, long caching only for content-named files, font served by the app with no outside request |
 | `tests/e2e/staff/auth.spec.ts` | Login → /home, wrong password, authGuard, logout |
 | `tests/e2e/staff/home.spec.ts` | Greeting, sidebar navigation, leave balance cards |
 | `tests/e2e/staff/my-leave.spec.ts` | Balances, Apply/History tabs, application form validation |

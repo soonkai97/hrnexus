@@ -6,3 +6,4 @@
 10049	IGNORE	Storable and Cacheable Content: static SPA assets and JSON API responses are cacheable by design; index.html is served no-cache
 90005	IGNORE	Sec-Fetch-* headers missing: a request header the browser sends, nothing the response can fix
 10104	IGNORE	User Agent Fuzzer: informational, the app answers every user agent the same way by design
+10055	IGNORE	CSP style-src unsafe-inline: Angular adds component styles while the page runs. The rule covers the whole policy, so tests/e2e/admin/security-headers.spec.ts holds the exact policy

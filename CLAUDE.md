@@ -1297,7 +1297,7 @@ dotnet test
 | shared-lib (services + stores + guards + auth) | 41 | 419 | ✅ |
 | web components | 25 | 697 | ✅ |
 | backend Application.Tests | — | 1184 | ✅ |
-| backend Integration.Tests (Testcontainers) | — | 173 | ✅ |
+| backend Integration.Tests (Testcontainers) | — | 174 | ✅ |
 | backend Infrastructure.Tests | — | 27 | ✅ |
 | E2E (Playwright) | 22 | 94 | ✅ |
 
@@ -1413,7 +1413,7 @@ npx ng test web        --no-watch   # 697 tests
 
 # Backend
 Set-Location backend
-dotnet test                          # 1384 tests (1184 Application + 173 Integration + 27 Infrastructure)
+dotnet test                          # 1385 tests (1184 Application + 174 Integration + 27 Infrastructure)
 dotnet test tests/Application.Tests/
 dotnet test tests/Infrastructure.Tests/
 ```
@@ -1444,7 +1444,7 @@ E2E tests live in `tests/e2e/{admin,staff}/` and use Playwright. There is **one*
 `admin/` signs in as the administrator, `staff/` as a plain employee.
 Run against the Docker deployment (`BASE_URL`, default `http://localhost:8080`).
 
-**Seeded test credentials (administrator):** staffId=`HRADMIN`, password from `FIRST_ADMIN_PASSWORD` (set it to what the database was created with; the fallback `Admin@1234` is only for local databases from before that setting) (holds the first administrator role, so every permission)  
+**Seeded test credentials (administrator):** staffId=`HRADMIN`, password from `FIRST_ADMIN_PASSWORD` (set it to what the database was created with; the fallback `Admin@1234` is only for local databases from before that setting; a database from before 26 Dec 2026 asks HRADMIN to choose a new one, then use that) (holds the first administrator role, so every permission)  
 **E2E employee account (created by global-setup):** staffId=`TESTSTAFF01`, password=`Test@1234` (EMPLOYEE role, no management permissions)
 
 **Run commands:**

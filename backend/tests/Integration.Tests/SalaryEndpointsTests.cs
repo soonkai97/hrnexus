@@ -58,7 +58,7 @@ public class SalaryEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task SalaryIsInvisibleWithoutAPayrollPermission_AndVisibleWithOne()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.8.1");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.8.1");
         var (id, staffId) = await HireEmployeeAsync(admin);
         var add = await admin.PostAsJsonAsync($"/api/staff/{id}/salary", new
         {
@@ -89,7 +89,7 @@ public class SalaryEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task AHolderWhoIsDeactivated_IsRefusedAtOnce_OnEverySalaryAndEmploymentRoute()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.8.5");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.8.5");
         var (id, _) = await HireEmployeeAsync(admin);
         var (holderId, holderStaffId) = await HireEmployeeAsync(admin, P.PayrollView, P.PayrollManage);
         var holder = await LoginAsync(holderStaffId, "Test@1234", "10.0.8.6");
@@ -115,7 +115,7 @@ public class SalaryEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task History_IsAppendOnly_ADuplicateEffectiveDateIsAConflict()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.8.3");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.8.3");
         var (id, _) = await HireEmployeeAsync(admin);
         object Body(decimal salary) => new { basicSalary = salary, payFrequency = "monthly", effectiveFrom = "2026-01-01" };
 
@@ -134,7 +134,7 @@ public class SalaryEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task SalaryAndBankAccount_AreEncryptedAtRest()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.8.4");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.8.4");
         var (id, _) = await HireEmployeeAsync(admin);
         await admin.PostAsJsonAsync($"/api/staff/{id}/salary", new
         {

@@ -19,9 +19,29 @@ public static class SeedData
         // EF Core HasData migration pain when an entity changes.
     }
 
-    public static async Task SeedDemoUsersAsync(AppDbContext db,
-        HRNexus.Application.Common.Interfaces.IPasswordHasher hasher)
+    /// <summary>
+    /// The first administrator can do everything, so this account needs more than the everyday password rule. It also refuses
+    /// Admin@1234, the password older versions created, which anyone can read in this public repository.
+    /// </summary>
+    private const int FirstAdminPasswordMinLength = 12;
+
+    private static string RequireFirstAdminPassword(string? password)
     {
+        if (string.IsNullOrWhiteSpace(password) || password.Length < FirstAdminPasswordMinLength)
+            throw new InvalidOperationException(
+                "This database is empty, so the first administrator (HRADMIN) has to be created. Set FIRST_ADMIN_PASSWORD in .env " +
+                $"(FirstAdmin__Password in the environment when the API runs without Docker) to a password of your own, at least {FirstAdminPasswordMinLength} characters, and start again.");
+        return password;
+    }
+
+    /// <summary>Runs at every start. <paramref name="firstAdminPassword"/> is used only while the database is empty; it is ignored, and not needed, afterwards.</summary>
+    public static async Task SeedDemoUsersAsync(AppDbContext db,
+        HRNexus.Application.Common.Interfaces.IPasswordHasher hasher, string? firstAdminPassword)
+    {
+        // Checked before anything is written, so a refused first start leaves the database as empty as it was. Deleted accounts
+        // count too: a deleted or renamed HRADMIN is never created again.
+        var newAdminPassword = await db.Staff.IgnoreQueryFilters().AnyAsync() ? null : RequireFirstAdminPassword(firstAdminPassword);
+
         // The first administrator role: the one role flagged IsSystem. If a database has several (older data),
         // the oldest wins. If none is flagged, an existing role already called ADMINISTRATOR is flagged
         // (never inserted twice: the name is unique), otherwise the role is created.
@@ -50,12 +70,10 @@ public static class SeedData
         foreach (var key in AppConstants.Permissions.All.Except(held))
             db.RolePermissions.Add(RolePermission.Create(bootstrap.Id, key));
 
-        // The documented first-run account is created ONLY in an empty database (counting deleted accounts
-        // too). A deleted or renamed HRADMIN therefore never brings the default password back.
-        if (!await db.Staff.IgnoreQueryFilters().AnyAsync())
+        if (newAdminPassword is not null)
             db.Staff.Add(Staff.Create(
                 "HRADMIN", "HR", "Admin", "admin@hrnexus.com",
-                hasher.Hash("Admin@1234"),
+                hasher.Hash(newAdminPassword),
                 new List<Guid> { bootstrap.Id },
                 null, null, null, null));
 

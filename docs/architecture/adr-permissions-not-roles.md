@@ -19,7 +19,7 @@ No code compares a role's name to a constant. The names `SUPERADMIN` and `MANAGE
 - **Notifications follow permissions:** holders of `leave.approve` (pending and withdrawn leave) and `staff.manage` (password-reset requests), by the same rule as the permission resolver (role grants, plus per-user grants, minus per-user revokes, active accounts only). The person a notice is about is never told.
 - **Lock-out protection is by permission:** the last active holder of `roles.manage` cannot be deactivated or deleted.
 - **The first administrator role** is the one role flagged `IsSystem`, found by the flag. On a fresh install it is created as `ADMINISTRATOR`. It always holds every permission (granted at each start, and its permissions cannot be edited), cannot be deleted, and can be renamed.
-- **The documented first-run account** (`HRADMIN`) is created only in an empty database, so deleting or renaming it can never bring the default password back.
+- **The first-run account** (`HRADMIN`) is created only in an empty database, with the password the installer sets in `FIRST_ADMIN_PASSWORD` (no default since 26 Dec 2026), so deleting or renaming it never brings it back.
 - The access token carries no role claim; the frontend has no role tier.
 - A migration renames `SUPERADMIN` to `ADMINISTRATOR` (or folds it into an existing `ADMINISTRATOR`, so nobody loses access) and makes `MANAGER` an ordinary role.
 

@@ -198,7 +198,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     var db     = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     var hasher = scope.ServiceProvider.GetRequiredService<HRNexus.Application.Common.Interfaces.IPasswordHasher>();
     await db.Database.MigrateAsync();
-    await HRNexus.Infrastructure.Persistence.SeedData.SeedDemoUsersAsync(db, hasher);
+    await HRNexus.Infrastructure.Persistence.SeedData.SeedDemoUsersAsync(db, hasher, builder.Configuration["FirstAdmin:Password"]);
     // Encrypt any pre-existing plaintext PII left over from before field encryption (idempotent).
     await HRNexus.Infrastructure.Persistence.PiiBackfill.EncryptExistingAsync(db);
 }

@@ -72,7 +72,7 @@ public class PayrollRatesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task Rates_are_hidden_from_someone_without_payroll_view_and_listed_for_someone_with_it()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword);
         var (nobody, _) = await PersonWithAsync(admin);
         var (viewer, _) = await PersonWithAsync(admin, "payroll.view");
 
@@ -90,7 +90,7 @@ public class PayrollRatesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task The_person_who_prepares_payroll_cannot_verify_the_rates_only_the_verifier_can()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword);
         var (preparer, _) = await PersonWithAsync(admin, "payroll.view", "payroll.manage");
         var (verifier, verifierStaffId) = await PersonWithAsync(admin, "payroll.view", "payroll.rates.verify");
         var id = await OwnRowAsync();
@@ -111,7 +111,7 @@ public class PayrollRatesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task Verifying_writes_an_audit_row_that_names_the_rate_but_has_no_figures()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword);
         var (verifier, _) = await PersonWithAsync(admin, "payroll.view", "payroll.rates.verify");
         var id = await OwnRowAsync();
 
@@ -127,7 +127,7 @@ public class PayrollRatesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task A_second_verification_is_a_conflict_and_a_missing_note_or_row_is_refused_cleanly()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword);
         var (verifier, _) = await PersonWithAsync(admin, "payroll.rates.verify");
         var id = await OwnRowAsync();
 
@@ -140,7 +140,7 @@ public class PayrollRatesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task The_active_switch_needs_the_verify_permission_and_will_not_double_charge_the_levy()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword);
         var (preparer, _) = await PersonWithAsync(admin, "payroll.manage");
         var (verifier, _) = await PersonWithAsync(admin, "payroll.rates.verify");
         var optionalId = await OwnRowAsync();
@@ -158,7 +158,7 @@ public class PayrollRatesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task Nothing_about_a_rate_can_be_edited_through_the_API()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword);
         var id = await OwnRowAsync();
 
         // There is no edit route: a correction is a new row.

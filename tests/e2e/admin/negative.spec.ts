@@ -1,5 +1,6 @@
 import { test, expect, request as pwRequest, type APIRequestContext } from '@playwright/test';
 import { ensureRole, futureWeekday } from '../shared/api';
+import { ADMIN } from '../shared/helpers';
 
 /**
  * NEGATIVE PATHS — every business guard must reject cleanly through the full stack.
@@ -14,7 +15,6 @@ import { ensureRole, futureWeekday } from '../shared/api';
  * staff) are created once. Guards that "block a delete" don't actually delete, so state holds.
  */
 
-const ADMIN = { staffId: 'HRADMIN', password: 'Admin@1234' };
 const API   = 'http://localhost:8080';
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 

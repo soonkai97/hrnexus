@@ -53,7 +53,7 @@ public class CompanyPolicyEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task EveryoneSignedInCanRead_OnlyPolicyManageCanChange()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.7.1");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.7.1");
         var staffId = await HireJobHolderAsync(admin);
         var employee = await LoginAsync(staffId, "Test@1234", "10.0.7.2");
 
@@ -69,7 +69,7 @@ public class CompanyPolicyEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task SavingBumpsTheVersion_AStaleSaveIsRefused_InvalidValuesAreRejected()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.7.3");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.7.3");
         var current = JsonDocument.Parse(await admin.GetStringAsync("/api/company-policy")).RootElement;
         var version = current.GetProperty("version").GetInt32();
 

@@ -84,7 +84,7 @@ public class LeaveTypesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task EveryoneSignedInReadsTheCatalogue_OnlyPolicyManageSeesUsageAndChanges()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.9.1");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.9.1");
         var employee = await LoginAsync(await HireEmployeeAsync(admin), "Test@1234", "10.0.9.2");
 
         var read = await employee.GetAsync("/api/leave-types");
@@ -103,7 +103,7 @@ public class LeaveTypesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task SavingAddsATypeAndBumpsTheVersion_AStaleSaveIsRefused_InvalidDataIsRejected()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.9.3");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.9.3");
         var before = await GetAllAsync(admin);
         var version = before.GetProperty("version").GetInt32();
 
@@ -128,7 +128,7 @@ public class LeaveTypesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
     [Fact]
     public async Task AnEmployeeCannotApplyForAnAdminOnlyType_ButCanTakeA98DayMaternityStoredAs784Hours()
     {
-        var admin = await LoginAsync("HRADMIN", "Admin@1234", "10.0.9.4");
+        var admin = await LoginAsync("HRADMIN", PostgresFixture.AdminPassword, "10.0.9.4");
         var employee = await LoginAsync(await HireEmployeeAsync(admin), "Test@1234", "10.0.9.5");
 
         // Start on a Monday a few weeks ahead so the 98 days span weekends.

@@ -3,8 +3,8 @@ name: E2E (Playwright)
 # Browser end-to-end tests are slow and touch every layer, so they never run on pull requests: start them by hand
 # (Actions tab -> E2E (Playwright) -> Run workflow) or wait for the weekly run. They run against the real docker compose
 # stack (docker-compose.yml only, no UAT overlay): web app :8080.
-# The stack uses the compose file's throw-away development defaults (database password, JWT secret) and the seeded
-# HRADMIN account; the runner and everything on it are gone when the job ends. Nothing here is a real secret.
+# The stack uses the compose file's throw-away development defaults (database password, JWT secret) and the HRADMIN
+# account with a password made up for the run; the runner and everything on it are gone when the job ends. Nothing here is a real secret.
 
 on:
   workflow_dispatch:
@@ -37,6 +37,9 @@ jobs:
 
       - name: Install Playwright and Chromium
         run: npx playwright install --with-deps chromium
+
+      - name: Choose a throw-away administrator password
+        run: echo "FIRST_ADMIN_PASSWORD=ci-$(openssl rand -hex 16)" >> "$GITHUB_ENV"
 
       - name: Start the docker compose stack
         run: docker compose up -d --build --wait

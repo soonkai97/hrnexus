@@ -46,7 +46,7 @@ public class PayrollRunCommandsPostgresTests(PostgresFixture fx)
         var database = $"runcmd_{Guid.NewGuid():N}";
         await using var db = fx.NewDbOn(database);
         await db.Database.MigrateAsync();
-        await SeedData.SeedDemoUsersAsync(db, new PasswordHasher());
+        await SeedData.SeedDemoUsersAsync(db, new PasswordHasher(), PostgresFixture.AdminPassword);
         if (verifyRates)
             foreach (var row in await db.StatutoryRateTables.ToListAsync())
                 row.Verify("accountant", DateTime.UtcNow, "checked");

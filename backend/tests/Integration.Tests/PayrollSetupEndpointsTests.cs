@@ -44,7 +44,7 @@ public class PayrollSetupEndpointsTests(PostgresFixture fx)
         await using (var db = fx.NewDbOn(database))
         {
             await db.Database.MigrateAsync();
-            await SeedData.SeedDemoUsersAsync(db, new PasswordHasher());
+            await SeedData.SeedDemoUsersAsync(db, new PasswordHasher(), PostgresFixture.AdminPassword);
             foreach (var row in await db.StatutoryRateTables.ToListAsync()) row.Verify("accountant", DateTime.UtcNow, "checked");
             await db.SaveChangesAsync();
         }

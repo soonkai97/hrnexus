@@ -66,7 +66,7 @@ Prerequisites: Docker, or Node 22 + .NET 10 SDK + PostgreSQL 17 for running with
 
 ```bash
 # Full stack
-cp .env.example .env              # fill in the values (never commit .env)
+cp .env.example .env              # fill in the values, FIRST_ADMIN_PASSWORD included (never commit .env)
 docker compose build --no-cache && docker compose up -d
 ```
 
@@ -82,8 +82,10 @@ npx ng build shared-lib           # build the shared library first
 npx ng serve web                  # http://localhost:4200
 ```
 
-Seeded development accounts are created by `SeedData` on first start. They exist for local databases only:
-change or remove them before exposing any instance.
+The first start on an empty database creates one account, `HRADMIN`, with the password you set in `FIRST_ADMIN_PASSWORD`
+(at least 12 characters; there is no default, and without it the API stops and says so). Keep the single quotes around it
+in `.env`, or a `$` in the password is replaced. Without Docker the variable is `FirstAdmin__Password`. Sign in, then remove it.
+If the first password went wrong on a new, still empty install, `docker compose down -v` deletes the database so you can start again.
 
 ## Test
 

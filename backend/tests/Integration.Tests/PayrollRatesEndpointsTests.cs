@@ -55,11 +55,14 @@ public class PayrollRatesEndpointsTests(PostgresFixture fx) : IAsyncLifetime
         return (await LoginAsync(staffId, "Test@1234"), staffId);
     }
 
+    // Counted, not random: two rows on the same date break the unique index.
+    private static int _ownRows;
+
     /// <summary>A fresh, unverified rate row of its own (a date no other test uses).</summary>
     private async Task<Guid> OwnRowAsync(string scheme = StatutoryScheme.HrdOptional, bool active = false)
     {
         await using var db = fx.NewDb();
-        var date = new DateOnly(2030, 1, 1).AddDays(Random.Shared.Next(1, 3000));
+        var date = new DateOnly(2030, 1, 1).AddDays(Interlocked.Increment(ref _ownRows));
         var row = StatutoryRateTable.CreatePercentage(scheme, "citizen", date, 0m, 0.005m, RoundingRule.NearestCent, "test row", active: active);
         db.StatutoryRateTables.Add(row);
         await db.SaveChangesAsync();

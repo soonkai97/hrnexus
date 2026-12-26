@@ -18,9 +18,9 @@
     <PackageReference Include="Hangfire.AspNetCore" Version="1.8.25" />
 <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.26.0" />
     <PackageReference Include="PDFsharp" Version="6.2.4" />
-    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.26.0" />
     <!-- Pinned above what the sign-in token and PDF libraries ask for: the versions they pull have high-severity advisories. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
